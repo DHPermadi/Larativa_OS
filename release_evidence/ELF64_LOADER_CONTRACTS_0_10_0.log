@@ -1,0 +1,18 @@
+PASS: loader API is exposed
+PASS: ELF64 little-endian x86-64 static PIC ET_DYN only
+PASS: program header table bounds checked
+PASS: file and memory sizes checked
+PASS: biased VA overflow and user-slot bounds checked
+PASS: PT_LOAD page ranges may not overlap
+PASS: W^X segments rejected
+PASS: dynamic linking/interpreter and relocation sections rejected
+PASS: entry must belong to file-backed executable segment
+PASS: segment memory is zeroed before file copy
+PASS: stack is mapped RW and separate from executable PT_LOAD
+PASS: all ELF pages have process ownership and rollback
+PASS: ELF parser source included in both builds
+PASS: malformed ELF host tests wired
+PASS: ELF loader runtime smoke is invoked during opted-in boot
+PASS: runtime fixture verifies zeroed BSS
+PASS: QEMU runner requires actual user-mode success marker
+PASS: smoke fixture is not in normal default EFI

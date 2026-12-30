@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+# Core invariants: EFI format, exception/memory, and scheduler context.
+python3 tools/check_efi.py
+python3 tools/check_kernel_core.py
+python3 tools/check_memory_manager.py
+python3 tools/check_scheduler_context.py
+
+# Desktop polish plus the M9-M14 source contracts.
+python3 tools/check_m8_5_polish.py
+python3 tools/check_m9_interrupt_input.py
+python3 tools/check_m10_user_mode.py
+python3 tools/check_process_reaper.py
+python3 tools/check_nvme_deadlines.py
+python3 tools/check_pm_timer_clock.py
+python3 tools/check_elf64_loader.py
+python3 tools/check_elf64_spawn_lifecycle.py
+python3 tools/check_runtime_fault_gates.py
+python3 tools/check_m11_persistent_storage.py
+python3 tools/check_m12_m13_foundation.py
+python3 tools/check_m14_dma_audio.py
+python3 tools/check_build_source_parity.py
+
+# Regression tests for all host-testable subsystems and the ELF64 parser/fixture.
+bash tests/run_host_tests.sh
+
+echo 'PASS: LARATIVA core + M8.5 + M9-M14 + ELF64 loader + spawn lifecycle source/static/host validation completed.'
+echo 'NOTE: Clang Static Analyzer is a separate release step (tools/analyze_m9_m14.sh); device/firmware runtime acceptance is separate again.'

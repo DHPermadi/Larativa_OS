@@ -1,0 +1,170 @@
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Build = Join-Path $Root 'build'
+New-Item -ItemType Directory -Force -Path $Build | Out-Null
+
+$Clang = (Get-Command clang -ErrorAction SilentlyContinue).Source
+$Linker = (Get-Command lld-link -ErrorAction SilentlyContinue).Source
+if (-not $Clang -or -not $Linker) {
+    Write-Host 'LARATIVA build tools are missing.' -ForegroundColor Yellow
+    Write-Host 'Install LLVM for Windows (includes clang and lld-link), then reopen PowerShell.'
+    Write-Host 'Official LLVM releases: https://github.com/llvm/llvm-project/releases'
+    exit 1
+}
+
+$Common = @('--target=x86_64-pc-win32-coff', '-std=c11', '-O2', '-ffreestanding',
+    '-fno-stack-protector', '-fno-builtin', '-fno-unwind-tables',
+    '-fno-asynchronous-unwind-tables', '-mno-red-zone', '-mgeneral-regs-only',
+    '-Wall', '-Wextra', '-Werror', "-I$Root\kernel\include", "-I$Root\kernel\arch\x86_64")
+$ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
+if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
+if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
+$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE) { $env:LARATIVA_ELF_LOADER_SMOKE } else { '0' }
+if ($ElfLoaderSmoke -notin @('0', '1')) { throw 'LARATIVA_ELF_LOADER_SMOKE must be 0 or 1' }
+if ($ElfLoaderSmoke -eq '1') { $Common += '-DLARATIVA_ELF_LOADER_SMOKE=1' }
+$ElfLoaderFirst = if ($env:LARATIVA_ELF_LOADER_FIRST) { $env:LARATIVA_ELF_LOADER_FIRST } else { '0' }
+if ($ElfLoaderFirst -notin @('0', '1')) { throw 'LARATIVA_ELF_LOADER_FIRST must be 0 or 1' }
+if ($ElfLoaderFirst -eq '1' -and $ElfLoaderSmoke -ne '1') { throw 'LARATIVA_ELF_LOADER_FIRST=1 requires LARATIVA_ELF_LOADER_SMOKE=1' }
+if ($ElfLoaderFirst -eq '1') { $Common += '-DLARATIVA_ELF_LOADER_FIRST=1' }
+$ProcessReaperElfStress = if ($env:LARATIVA_PROCESS_REAPER_ELF_STRESS) { $env:LARATIVA_PROCESS_REAPER_ELF_STRESS } else { '0' }
+if ($ProcessReaperElfStress -notin @('0', '1')) { throw 'LARATIVA_PROCESS_REAPER_ELF_STRESS must be 0 or 1' }
+if ($ProcessReaperElfStress -eq '1' -and $ProcessReaperStress -ne '1') { throw 'LARATIVA_PROCESS_REAPER_ELF_STRESS=1 requires LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
+if ($ProcessReaperElfStress -eq '1') { $Common += '-DLARATIVA_PROCESS_REAPER_ELF_STRESS=1' }
+$ClockValidationLong = if ($env:LARATIVA_CLOCK_VALIDATION_LONG) { $env:LARATIVA_CLOCK_VALIDATION_LONG } else { '0' }
+if ($ClockValidationLong -notin @('0', '1')) { throw 'LARATIVA_CLOCK_VALIDATION_LONG must be 0 or 1' }
+if ($ClockValidationLong -eq '1') { $Common += '-DLARATIVA_CLOCK_VALIDATION_LONG=1' }
+$ReaperStressFast = if ($env:LARATIVA_REAPER_STRESS_FAST) { $env:LARATIVA_REAPER_STRESS_FAST } else { '0' }
+if ($ReaperStressFast -notin @('0', '1')) { throw 'LARATIVA_REAPER_STRESS_FAST must be 0 or 1' }
+if ($ReaperStressFast -eq '1' -and $ProcessReaperStress -ne '1') { throw 'LARATIVA_REAPER_STRESS_FAST=1 requires LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
+switch ($env:LARATIVA_NVME_FAULT_INJECTION) {
+    'timeout' { $Common += '-DLARATIVA_NVME_TEST_INJECT_TIMEOUT=1' }
+    'badcid' { $Common += '-DLARATIVA_NVME_TEST_INJECT_BAD_CID=1' }
+    $null { }
+    '' { }
+    default { throw 'LARATIVA_NVME_FAULT_INJECTION must be empty, timeout, or badcid' }
+}
+if ($env:LARATIVA_TEST_IOAPIC_FAIL_IRQ1 -eq '1') { $Common += '-DLARATIVA_TEST_IOAPIC_FAIL_IRQ1=1' }
+if ($env:LARATIVA_TEST_IOAPIC_FAIL_IRQ12 -eq '1') { $Common += '-DLARATIVA_TEST_IOAPIC_FAIL_IRQ12=1' }
+if ($env:LARATIVA_TEST_H2_IRQ_FALLBACK -eq '1') { $Common += '-DLARATIVA_TEST_H2_IRQ_FALLBACK=1' }
+if ($env:LARATIVA_LARAFS_REBOOT_TEST -eq '1') { $Common += '-DLARATIVA_LARAFS_REBOOT_TEST=1' }
+$Sources = @(
+    'boot\larativa_efi.c',
+    'kernel\kernel.c',
+    'kernel\arch\x86_64\gdt.c',
+    'kernel\arch\x86_64\idt.c',
+    'kernel\arch\x86_64\interrupts.c',
+    'kernel\arch\x86_64\apic.c',
+    'kernel\arch\x86_64\ioapic.c',
+    'kernel\firmware\acpi.c',
+    'kernel\bus\pci\pci.c',
+    'kernel\drivers\storage\nvme.c',
+    'kernel\drivers\usb\hid_boot.c',
+    'kernel\drivers\usb\xhci_ring.c',
+    'kernel\storage\block.c',
+    'kernel\fs\larafs.c',
+    'kernel\fs\tmpfs.c',
+    'kernel\fs\vfs.c',
+    'kernel\services\service.c',
+    'kernel\gui\graphics.c',
+    'kernel\gui\input.c',
+    'kernel\gui\ps2.c',
+    'kernel\gui\desktop.c',
+    'kernel\net\net.c',
+    'kernel\net\transport.c',
+    'kernel\net\wifi_core.c',
+    'kernel\audio\audio.c',
+    'kernel\audio\ac97_bdl.c',
+    'kernel\audio\mixer.c',
+    'kernel\display\gpu.c',
+    'kernel\browser\browser.c',
+    'kernel\browser\browser_service.c',
+    'kernel\diagnostics\hardware.c',
+    'kernel\sched\scheduler.c',
+    'kernel\syscall\syscall.c',
+    'kernel\process\process.c',
+    'kernel\process\elf64.c',
+    'kernel\drivers\serial.c',
+    'kernel\mm\phys.c',
+    'kernel\mm\dma.c',
+    'kernel\mm\vmm.c',
+    'kernel\mm\guarded_stack.c',
+    'kernel\mm\diagnostics.c',
+    'kernel\mm\protect_image.c'
+)
+if ($ElfLoaderSmoke -eq '1') {
+    & python (Join-Path $Root 'tools\generate_elf_smoke_image.py')
+    if ($LASTEXITCODE -ne 0) { throw 'ELF smoke image generation failed' }
+    $Sources += 'kernel\process\elf_smoke_image.c'
+}
+if ($ProcessReaperElfStress -eq '1') {
+    & python (Join-Path $Root 'tools\generate_elf_reaper_image.py')
+    if ($LASTEXITCODE -ne 0) { throw 'ELF reaper image generation failed' }
+    $Sources += 'kernel\process\elf_reaper_image.c'
+}
+$Objects = @()
+foreach ($Source in $Sources) {
+    $Input = Join-Path $Root $Source
+    $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.c$', '.obj')
+    $Object = Join-Path $Build $ObjectName
+    & $Clang @Common -c $Input -o $Object
+    if ($LASTEXITCODE -ne 0) { throw "clang compile failed: $Source" }
+    $Objects += $Object
+}
+
+$AssemblySources = @(
+    'kernel\arch\x86_64\descriptor_load.S',
+    'kernel\arch\x86_64\interrupt_stubs.S'
+)
+foreach ($Source in $AssemblySources) {
+    $Input = Join-Path $Root $Source
+    $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
+    $Object = Join-Path $Build $ObjectName
+    & $Clang --target=x86_64-pc-win32-coff -c $Input -o $Object
+    if ($LASTEXITCODE -ne 0) { throw "assembler failed: $Source" }
+    $Objects += $Object
+}
+
+$UserDemoVariant = if ($env:LARATIVA_USER_DEMO_VARIANT) { $env:LARATIVA_USER_DEMO_VARIANT } else { '1' }
+if ($UserDemoVariant -notin @('1', '2', '3')) { throw 'LARATIVA_USER_DEMO_VARIANT must be 1, 2, or 3' }
+$UserDemoInput = Join-Path $Root 'kernel\process\user_demo.S'
+$UserDemoObject = Join-Path $Build 'kernel_process_user_demo.obj'
+$UserDemoDefines = @(
+    "-DLARATIVA_USER_DEMO_VARIANT=$UserDemoVariant",
+    "-DLARATIVA_REAPER_STRESS_FAST=$ReaperStressFast"
+)
+if ($ProcessReaperStress -eq '1') { $UserDemoDefines += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
+& $Clang --target=x86_64-pc-win32-coff @UserDemoDefines -c $UserDemoInput -o $UserDemoObject
+if ($LASTEXITCODE -ne 0) { throw 'assembler failed: kernel\process\user_demo.S' }
+$Objects += $UserDemoObject
+
+$Efi = Join-Path $Build 'BOOTX64.EFI'
+& $Linker /Brepro /subsystem:efi_application /entry:efi_main /nodefaultlib /machine:x64 /out:$Efi $Objects
+if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
+
+Write-Host "Built: $Efi" -ForegroundColor Green
+Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
+$ToolchainLines = @(
+    'project-version: 0.10.1',
+    "clang: $((& $Clang --version | Select-Object -First 1))",
+    "lld-link: $((& $Linker --version | Select-Object -First 1))",
+    'target: x86_64-pc-win32-coff',
+    'reproducible-link: /Brepro',
+    'compiler-target: x86_64-pc-win32-coff',
+    "host-kernel: Windows $([Environment]::OSVersion.Version)",
+    "user-demo-variant: $UserDemoVariant",
+    "reaper-stress-fast: $ReaperStressFast",
+    "clock-validation-long: $ClockValidationLong",
+    "elf-loader-smoke: $ElfLoaderSmoke",
+    "elf-loader-first: $ElfLoaderFirst",
+    "process-reaper-elf-stress: $ProcessReaperElfStress",
+    'max-scheduler-tasks: 32'
+)
+$ToolchainLines | Set-Content -Encoding ascii (Join-Path $Build 'TOOLCHAIN.txt')
+$UsbEfi = Join-Path $Root 'boot_usb\EFI\BOOT\BOOTX64.EFI'
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $UsbEfi) | Out-Null
+Copy-Item -Force $Efi $UsbEfi
+$HashBuild = (Get-FileHash -Algorithm SHA256 $Efi).Hash.ToLowerInvariant()
+$HashUsb = (Get-FileHash -Algorithm SHA256 $UsbEfi).Hash.ToLowerInvariant()
+@("$HashBuild  build/BOOTX64.EFI", "$HashUsb  boot_usb/EFI/BOOT/BOOTX64.EFI") |
+    Set-Content -Encoding ascii (Join-Path $Build 'SHA256SUMS.txt')
+Write-Host 'Runtime validation still requires a UEFI VM (QEMU + OVMF).' -ForegroundColor Yellow

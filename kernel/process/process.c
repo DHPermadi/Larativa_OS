@@ -1,0 +1,463 @@
+#include "process.h"
+#include "elf64.h"
+#ifdef LARATIVA_PROCESS_REAPER_ELF_STRESS
+#include "elf_reaper_image.h"
+#endif
+#include "../mm/memory.h"
+#include "../sched/scheduler.h"
+#include "../include/larativa_kernel.h"
+#include "../arch/x86_64/cpu.h"
+
+#define USER_CODE_OFFSET  0x0000000000000000ULL
+#define USER_STACK_OFFSET 0x0000000000010000ULL
+#define LARATIVA_MAX_PROCESS_RECORDS 16u
+#define LARATIVA_REAPER_STRESS_CYCLES 1000u
+#define LARATIVA_PROCESS_MAX_ELF_PAGES (LARATIVA_ELF64_MAX_LOAD_PAGES + LARATIVA_ELF64_STACK_PAGES)
+
+typedef struct {
+    uint64_t virtual_address;
+    uint64_t physical_address;
+    bool allocated;
+    bool mapped;
+} larativa_process_page_t;
+
+extern const uint8_t larativa_user_demo_start[];
+extern const uint8_t larativa_user_demo_end[];
+
+typedef struct {
+    bool used;
+    bool active;
+    bool code_allocated;
+    bool stack_allocated;
+    bool root_created;
+    bool code_mapped;
+    bool stack_mapped;
+    uint32_t task_id;
+    uint64_t root;
+    uint64_t code_phys;
+    uint64_t stack_phys;
+    uint64_t code_va;
+    uint64_t stack_va;
+    uint32_t elf_page_count;
+    larativa_process_page_t elf_pages[LARATIVA_PROCESS_MAX_ELF_PAGES];
+} larativa_process_record_t;
+
+static larativa_process_record_t g_process_records[LARATIVA_MAX_PROCESS_RECORDS];
+static uint64_t g_process_reaped_count;
+
+static void zero_bytes(void *ptr, uint64_t length) {
+    volatile uint8_t *bytes = (volatile uint8_t *)ptr;
+    for (uint64_t i = 0; i < length; ++i) bytes[i] = 0;
+}
+
+static void copy_bytes(void *dst, const void *src, uint64_t length) {
+    uint8_t *out = (uint8_t *)dst;
+    const uint8_t *in = (const uint8_t *)src;
+    for (uint64_t i = 0; i < length; ++i) out[i] = in[i];
+}
+
+static larativa_process_record_t *reserve_record(void) {
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i) {
+        if (!g_process_records[i].used) {
+            zero_bytes(&g_process_records[i], sizeof(g_process_records[i]));
+            g_process_records[i].used = true;
+            g_process_records[i].task_id = UINT32_MAX;
+            return &g_process_records[i];
+        }
+    }
+    return NULL;
+}
+
+/* Cleanup is retryable: each ownership flag is cleared only after that step succeeds. */
+static bool release_record_resources(larativa_process_record_t *record) {
+    if (!record) return false;
+    for (uint32_t i = 0; i < record->elf_page_count; ++i) {
+        larativa_process_page_t *page = &record->elf_pages[i];
+        if (!page->allocated) continue;
+        if (page->mapped) {
+            uint64_t mapped_phys = 0;
+            if (!larativa_vmm_space_unmap_user_page(record->root, page->virtual_address, &mapped_phys) ||
+                mapped_phys != page->physical_address) return false;
+            page->mapped = false;
+        }
+    }
+    if (record->code_mapped) {
+        uint64_t mapped_phys = 0;
+        if (!larativa_vmm_space_unmap_user_page(record->root, record->code_va, &mapped_phys) ||
+            mapped_phys != record->code_phys) return false;
+        record->code_mapped = false;
+    }
+    if (record->stack_mapped) {
+        uint64_t mapped_phys = 0;
+        if (!larativa_vmm_space_unmap_user_page(record->root, record->stack_va, &mapped_phys) ||
+            mapped_phys != record->stack_phys) return false;
+        record->stack_mapped = false;
+    }
+    if (record->root_created) {
+        if (!larativa_vmm_space_destroy(record->root)) return false;
+        record->root_created = false;
+        record->root = 0;
+    }
+    if (record->code_allocated) {
+        if (!larativa_phys_free_pages(record->code_phys, 1u)) return false;
+        record->code_allocated = false;
+        record->code_phys = 0;
+    }
+    if (record->stack_allocated) {
+        if (!larativa_phys_free_pages(record->stack_phys, 1u)) return false;
+        record->stack_allocated = false;
+        record->stack_phys = 0;
+    }
+    for (uint32_t i = 0; i < record->elf_page_count; ++i) {
+        larativa_process_page_t *page = &record->elf_pages[i];
+        if (page->allocated) {
+            if (!larativa_phys_free_pages(page->physical_address, 1u)) return false;
+            page->allocated = false;
+            page->physical_address = 0;
+        }
+    }
+    record->elf_page_count = 0;
+    return true;
+}
+
+static void clear_record(larativa_process_record_t *record) {
+    if (record) zero_bytes(record, sizeof(*record));
+}
+
+static void log_elf_spawn_failure(const char *reason) {
+    larativa_serial_write("[ELF-FAIL] ");
+    larativa_serial_write(reason ? reason : "unspecified loader failure");
+    larativa_serial_write("\n");
+}
+
+uint32_t larativa_process_spawn_demo_task(const char *name) {
+    if (!larativa_vmm_nx_available()) return UINT32_MAX;
+    uint64_t irq_flags = larativa_irq_save();
+    larativa_process_record_t *record = reserve_record();
+    if (!record) {
+        larativa_irq_restore(irq_flags);
+        return UINT32_MAX;
+    }
+
+    uint64_t code_size = (uint64_t)(larativa_user_demo_end - larativa_user_demo_start);
+    if (code_size == 0 || code_size > LARATIVA_PAGE_SIZE) goto fail;
+
+    record->code_phys = larativa_phys_alloc_pages(1u, 1u, "user-process-code", false);
+    if (!record->code_phys) goto fail;
+    record->code_allocated = true;
+    record->stack_phys = larativa_phys_alloc_pages(1u, 1u, "user-process-stack", false);
+    if (!record->stack_phys) goto fail;
+    record->stack_allocated = true;
+
+    zero_bytes((void *)(uintptr_t)record->code_phys, LARATIVA_PAGE_SIZE);
+    zero_bytes((void *)(uintptr_t)record->stack_phys, LARATIVA_PAGE_SIZE);
+    copy_bytes((void *)(uintptr_t)record->code_phys, larativa_user_demo_start, code_size);
+    /* Microsoft x64 entry ABI: RSP is 8 mod 16 and has a synthetic return slot. */
+    *((volatile uint64_t *)(uintptr_t)(record->stack_phys + LARATIVA_PAGE_SIZE - 8u)) = 0;
+
+    if (!larativa_vmm_space_create(&record->root)) goto fail;
+    record->root_created = true;
+    uint64_t user_region = larativa_vmm_user_region_base();
+    if (!user_region || user_region > UINT64_MAX - USER_STACK_OFFSET - LARATIVA_PAGE_SIZE)
+        goto fail;
+    record->code_va = user_region + USER_CODE_OFFSET;
+    record->stack_va = user_region + USER_STACK_OFFSET;
+
+    if (!larativa_vmm_space_map_user_page(record->root, record->code_va, record->code_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_EXEC)) goto fail;
+    record->code_mapped = true;
+    if (!larativa_vmm_space_map_user_page(record->root, record->stack_va, record->stack_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_WRITE)) goto fail;
+    record->stack_mapped = true;
+
+    uint64_t user_stack_top = record->stack_va + LARATIVA_PAGE_SIZE;
+    record->task_id = larativa_scheduler_create_user_task(name, record->root,
+        record->code_va, record->stack_va, user_stack_top - 8u);
+    if (record->task_id == UINT32_MAX) goto fail;
+    record->active = true;
+    larativa_irq_restore(irq_flags);
+    larativa_serial_write("[PROC] Registered reclaimable user process task ");
+    larativa_serial_write_u64(record->task_id);
+    larativa_serial_write(".\n");
+    return record->task_id;
+
+fail:
+    if (!release_record_resources(record)) {
+        larativa_serial_write("[PROC-FAULT] Spawn rollback incomplete; retaining ownership record for diagnosis.\n");
+    } else {
+        clear_record(record);
+    }
+    larativa_irq_restore(irq_flags);
+    return UINT32_MAX;
+}
+
+static larativa_process_page_t *find_elf_page(larativa_process_record_t *record,
+                                               uint64_t virtual_address) {
+    if (!record) return NULL;
+    uint64_t page_va = virtual_address & ~(LARATIVA_PAGE_SIZE - 1ULL);
+    for (uint32_t i = 0; i < record->elf_page_count; ++i) {
+        if (record->elf_pages[i].allocated && record->elf_pages[i].virtual_address == page_va)
+            return &record->elf_pages[i];
+    }
+    return NULL;
+}
+
+static bool allocate_map_elf_page(larativa_process_record_t *record, uint64_t virtual_address,
+                                  uint32_t vm_flags, const char *tag) {
+    if (!record || record->elf_page_count >= LARATIVA_PROCESS_MAX_ELF_PAGES ||
+        (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0u) return false;
+    larativa_process_page_t *page = &record->elf_pages[record->elf_page_count++];
+    zero_bytes(page, sizeof(*page));
+    page->virtual_address = virtual_address;
+    page->physical_address = larativa_phys_alloc_pages(1u, 1u, tag, false);
+    if (!page->physical_address) return false;
+    page->allocated = true;
+    zero_bytes((void *)(uintptr_t)page->physical_address, LARATIVA_PAGE_SIZE);
+    if (!larativa_vmm_space_map_user_page(record->root, page->virtual_address,
+                                          page->physical_address, vm_flags)) return false;
+    page->mapped = true;
+    return true;
+}
+
+static bool copy_elf_segment_bytes(larativa_process_record_t *record,
+                                   const uint8_t *file,
+                                   const larativa_elf64_load_segment_t *segment,
+                                   uint64_t user_region) {
+    if (!record || !file || !segment) return false;
+    uint64_t remaining = segment->file_size;
+    uint64_t source_offset = segment->file_offset;
+    uint64_t destination_va = user_region + segment->virtual_address;
+    while (remaining != 0u) {
+        larativa_process_page_t *page = find_elf_page(record, destination_va);
+        if (!page || !page->allocated || !page->mapped) return false;
+        uint64_t in_page = destination_va & (LARATIVA_PAGE_SIZE - 1ULL);
+        uint64_t chunk = LARATIVA_PAGE_SIZE - in_page;
+        if (chunk > remaining) chunk = remaining;
+        copy_bytes((void *)(uintptr_t)(page->physical_address + in_page), file + source_offset, chunk);
+        destination_va += chunk;
+        source_offset += chunk;
+        remaining -= chunk;
+    }
+    return true;
+}
+
+uint32_t larativa_process_spawn_elf(const void *image, uint64_t image_size, const char *name) {
+    if (!image || image_size == 0u) {
+        log_elf_spawn_failure("invalid image pointer or empty image");
+        return UINT32_MAX;
+    }
+    if (!larativa_vmm_nx_available()) {
+        log_elf_spawn_failure("CPU NX support is unavailable");
+        return UINT32_MAX;
+    }
+
+    uint64_t irq_flags = larativa_irq_save();
+    larativa_process_record_t *record = reserve_record();
+    if (!record) {
+        larativa_irq_restore(irq_flags);
+        log_elf_spawn_failure("process ownership table is full");
+        return UINT32_MAX;
+    }
+
+    const char *failure_reason;
+    larativa_elf64_plan_t plan;
+    if (!larativa_elf64_parse_static((const uint8_t *)image, image_size,
+                                     LARATIVA_ELF64_DEFAULT_USER_SPAN, &plan)) {
+        failure_reason = "ELF header or PT_LOAD layout rejected by static parser";
+        goto fail;
+    }
+
+    /* space_create selects the free PML4 user slot. The user-region base is
+       undefined until this succeeds; never query it before creating the root. */
+    if (!larativa_vmm_space_create(&record->root)) {
+        failure_reason = "could not create isolated address space or select a free user PML4 slot";
+        goto fail;
+    }
+    record->root_created = true;
+
+    uint64_t user_region = larativa_vmm_user_region_base();
+    if (!user_region) {
+        failure_reason = "VMM returned no user-region base after address-space creation";
+        goto fail;
+    }
+    if (user_region > UINT64_MAX - LARATIVA_ELF64_DEFAULT_USER_SPAN) {
+        failure_reason = "selected user-region base overflows the ELF address span";
+        goto fail;
+    }
+
+    const uint8_t *file = (const uint8_t *)image;
+    for (uint32_t i = 0; i < plan.segment_count; ++i) {
+        const larativa_elf64_load_segment_t *segment = &plan.segments[i];
+        uint32_t vm_flags = LARATIVA_VM_USER;
+        if (segment->flags & LARATIVA_ELF64_PF_W) vm_flags |= LARATIVA_VM_WRITE;
+        if (segment->flags & LARATIVA_ELF64_PF_X) vm_flags |= LARATIVA_VM_EXEC;
+        for (uint64_t page_offset = segment->page_start;
+             page_offset < segment->page_end; page_offset += LARATIVA_PAGE_SIZE) {
+            if (page_offset > UINT64_MAX - user_region) {
+                failure_reason = "PT_LOAD virtual address overflow after user-region selection";
+                goto fail;
+            }
+            if (!allocate_map_elf_page(record, user_region + page_offset, vm_flags, "elf-load-page")) {
+                failure_reason = "could not allocate or map a PT_LOAD page";
+                goto fail;
+            }
+        }
+        if (!copy_elf_segment_bytes(record, file, segment, user_region)) {
+            failure_reason = "could not copy initialized PT_LOAD bytes into owned pages";
+            goto fail;
+        }
+    }
+
+    const uint64_t stack_top_offset = LARATIVA_ELF64_DEFAULT_USER_SPAN -
+                                      (LARATIVA_ELF64_STACK_GUARD_PAGES * LARATIVA_PAGE_SIZE);
+    const uint64_t stack_base_offset = stack_top_offset -
+                                       (LARATIVA_ELF64_STACK_PAGES * LARATIVA_PAGE_SIZE);
+    uint64_t stack_base = user_region + stack_base_offset;
+    uint64_t stack_top = user_region + stack_top_offset;
+    for (uint32_t i = 0; i < LARATIVA_ELF64_STACK_PAGES; ++i) {
+        if (!allocate_map_elf_page(record, stack_base + ((uint64_t)i * LARATIVA_PAGE_SIZE),
+                                   LARATIVA_VM_USER | LARATIVA_VM_WRITE, "elf-user-stack")) {
+            failure_reason = "could not allocate or map an ELF user-stack page";
+            goto fail;
+        }
+    }
+
+    record->task_id = larativa_scheduler_create_user_task(name ? name : "elf-process", record->root,
+        user_region + plan.entry_offset, stack_base, stack_top - 8u);
+    if (record->task_id == UINT32_MAX) {
+        failure_reason = "scheduler task capacity or guarded kernel-stack allocation exhausted";
+        goto fail;
+    }
+    record->active = true;
+    larativa_irq_restore(irq_flags);
+    larativa_serial_write("[ELF] Loaded static ELF64 process task ");
+    larativa_serial_write_u64(record->task_id);
+    larativa_serial_write(" segments="); larativa_serial_write_u64(plan.segment_count);
+    larativa_serial_write(" pages="); larativa_serial_write_u64(record->elf_page_count);
+    larativa_serial_write(".\n");
+    return record->task_id;
+
+fail:
+    log_elf_spawn_failure(failure_reason);
+    if (!release_record_resources(record)) {
+        larativa_serial_write("[ELF-FAULT] ELF load rollback incomplete; retaining ownership record for reaper.\n");
+    } else {
+        clear_record(record);
+    }
+    larativa_irq_restore(irq_flags);
+    return UINT32_MAX;
+}
+
+bool larativa_process_create_demo_tasks(void) {
+    if (!larativa_vmm_nx_available()) {
+        larativa_serial_write("[PROC] Ring-3 demo disabled: CPU NX support is unavailable.\n");
+        return false;
+    }
+    uint32_t first = larativa_process_spawn_demo_task("user-demo-a");
+    if (first == UINT32_MAX) return false;
+    uint32_t second = larativa_process_spawn_demo_task("user-demo-b");
+    if (second == UINT32_MAX) return false;
+    larativa_serial_write("[PROC] Two ring-3 test processes prepared with reclaimable user pages and page tables.\n");
+    return true;
+}
+
+bool larativa_process_reap_task(uint32_t task_id, uint64_t address_space_root) {
+    uint64_t irq_flags = larativa_irq_save();
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i) {
+        larativa_process_record_t *record = &g_process_records[i];
+        if (!record->used || !record->active || record->task_id != task_id ||
+            record->root != address_space_root) continue;
+        if (!release_record_resources(record)) {
+            larativa_irq_restore(irq_flags);
+            return false;
+        }
+        clear_record(record);
+        ++g_process_reaped_count;
+        larativa_irq_restore(irq_flags);
+        return true;
+    }
+    /* A user task without an ownership record must never be silently reclaimed. */
+    larativa_irq_restore(irq_flags);
+    return false;
+}
+
+void larativa_process_reap_orphaned(void) {
+    uint64_t irq_flags = larativa_irq_save();
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i) {
+        larativa_process_record_t *record = &g_process_records[i];
+        if (!record->used || record->active || record->task_id != UINT32_MAX) continue;
+        if (release_record_resources(record)) {
+            clear_record(record);
+            ++g_process_reaped_count;
+            larativa_serial_write("[REAPER] Reclaimed resources from an incomplete process-spawn rollback.\n");
+        } else {
+            larativa_serial_write("[REAPER] Incomplete process-spawn rollback still owns resources; retry scheduled.\n");
+        }
+    }
+    larativa_irq_restore(irq_flags);
+}
+
+bool larativa_process_task_active(uint32_t task_id) {
+    bool active = false;
+    uint64_t irq_flags = larativa_irq_save();
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i) {
+        if (g_process_records[i].used && g_process_records[i].active &&
+            g_process_records[i].task_id == task_id) { active = true; break; }
+    }
+    larativa_irq_restore(irq_flags);
+    return active;
+}
+
+uint64_t larativa_process_reaped_count(void) { return g_process_reaped_count; }
+
+#ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
+static uint32_t spawn_reaper_stress_child(const char *name) {
+#ifdef LARATIVA_PROCESS_REAPER_ELF_STRESS
+    return larativa_process_spawn_elf(larativa_elf_reaper_image,
+                                      larativa_elf_reaper_image_size, name);
+#else
+    return larativa_process_spawn_demo_task(name);
+#endif
+}
+
+void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
+    (void)argument;
+    /* Warm the kernel stack arena once; its intermediate kernel page-table pages are retained. */
+    uint32_t warmup = spawn_reaper_stress_child("reaper-warmup");
+    if (warmup == UINT32_MAX) {
+        larativa_serial_write("[FAIL] Process reaper stress warm-up spawn failed.\n");
+        larativa_scheduler_task_exit();
+    }
+    while (larativa_process_task_active(warmup)) larativa_scheduler_yield();
+
+    larativa_memory_stats_t baseline;
+    larativa_phys_get_stats(&baseline);
+    for (uint32_t cycle = 0; cycle < LARATIVA_REAPER_STRESS_CYCLES; ++cycle) {
+        uint32_t child = spawn_reaper_stress_child("reaper-stress");
+        if (child == UINT32_MAX) {
+            larativa_serial_write("[FAIL] Process reaper stress spawn failed at cycle ");
+            larativa_serial_write_u64(cycle);
+            larativa_serial_write(".\n");
+            larativa_scheduler_task_exit();
+        }
+        while (larativa_process_task_active(child)) larativa_scheduler_yield();
+
+        larativa_memory_stats_t current;
+        larativa_phys_get_stats(&current);
+        if (current.free_bytes != baseline.free_bytes) {
+            larativa_serial_write("[FAIL] Process reaper memory drift at cycle ");
+            larativa_serial_write_u64(cycle + 1u);
+            larativa_serial_write(" baseline_free="); larativa_serial_write_u64(baseline.free_bytes);
+            larativa_serial_write(" current_free="); larativa_serial_write_u64(current.free_bytes);
+            larativa_serial_write("\n");
+            larativa_scheduler_task_exit();
+        }
+    }
+#ifdef LARATIVA_PROCESS_REAPER_ELF_STRESS
+    larativa_serial_write("[PASS] ELF process reaper: 1000 create/exit cycles; free physical bytes returned to baseline.\n");
+#else
+    larativa_serial_write("[PASS] Process reaper: 1000 create/exit cycles; free physical bytes returned to baseline.\n");
+#endif
+    larativa_scheduler_task_exit();
+}
+#endif

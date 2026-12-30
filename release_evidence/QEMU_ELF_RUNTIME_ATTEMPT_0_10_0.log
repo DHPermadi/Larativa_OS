@@ -1,0 +1,7 @@
+Command: bash tools/run_elf64_loader_qemu.sh
+Result: NOT RUN (prerequisite unavailable)
+Exit code: 2
+Output: ERROR: qemu-system-x86_64 is not installed or not in PATH.
+QEMU binary: not found
+OVMF_CODE / OVMF_VARS files under /usr/share: 0 found
+No serial boot log was generated. No ELF runtime PASS is claimed in this workspace.

@@ -1,0 +1,2 @@
+8ce5d72b94d8aa063dc3ef02f5eb3856954908d55ab477e0c4a9ac89e86f51da  /mnt/data/larativa_0_10_work/final_delivery/LARATIVA_OS_0_10_0_BOOTX64_DEFAULT.EFI
+0d679b2274449dca36dd139ca9640681de2b4e16be5f65b2d349982298671838  /mnt/data/larativa_0_10_work/final_delivery/LARATIVA_OS_0_10_0_BOOTX64_ELF_SMOKE.EFI

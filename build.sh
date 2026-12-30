@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD="$ROOT/build"
+mkdir -p "$BUILD"
+command -v clang >/dev/null || { echo 'clang is required'; exit 1; }
+command -v lld-link >/dev/null || { echo 'lld-link is required'; exit 1; }
+
+COMMON=(--target=x86_64-pc-win32-coff -std=c11 -O2 -ffreestanding
+  -fno-stack-protector -fno-builtin -fno-unwind-tables
+  -fno-asynchronous-unwind-tables -mno-red-zone -mgeneral-regs-only
+  -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/kernel/arch/x86_64")
+PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
+case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
+  COMMON+=(-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1)
+fi
+ELF_LOADER_SMOKE="${LARATIVA_ELF_LOADER_SMOKE:-0}"
+case "$ELF_LOADER_SMOKE" in 0|1) ;; *) echo 'LARATIVA_ELF_LOADER_SMOKE must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
+  COMMON+=(-DLARATIVA_ELF_LOADER_SMOKE=1)
+fi
+ELF_LOADER_FIRST="${LARATIVA_ELF_LOADER_FIRST:-0}"
+case "$ELF_LOADER_FIRST" in 0|1) ;; *) echo 'LARATIVA_ELF_LOADER_FIRST must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$ELF_LOADER_FIRST" == "1" && "$ELF_LOADER_SMOKE" != "1" ]]; then
+  echo 'LARATIVA_ELF_LOADER_FIRST=1 requires LARATIVA_ELF_LOADER_SMOKE=1' >&2; exit 1
+fi
+if [[ "$ELF_LOADER_FIRST" == "1" ]]; then COMMON+=(-DLARATIVA_ELF_LOADER_FIRST=1); fi
+PROCESS_REAPER_ELF_STRESS="${LARATIVA_PROCESS_REAPER_ELF_STRESS:-0}"
+case "$PROCESS_REAPER_ELF_STRESS" in 0|1) ;; *) echo 'LARATIVA_PROCESS_REAPER_ELF_STRESS must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$PROCESS_REAPER_ELF_STRESS" == "1" && "$PROCESS_REAPER_STRESS" != "1" ]]; then
+  echo 'LARATIVA_PROCESS_REAPER_ELF_STRESS=1 requires LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' >&2; exit 1
+fi
+if [[ "$PROCESS_REAPER_ELF_STRESS" == "1" ]]; then COMMON+=(-DLARATIVA_PROCESS_REAPER_ELF_STRESS=1); fi
+CLOCK_VALIDATION_LONG="${LARATIVA_CLOCK_VALIDATION_LONG:-0}"
+case "$CLOCK_VALIDATION_LONG" in 0|1) ;; *) echo 'LARATIVA_CLOCK_VALIDATION_LONG must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$CLOCK_VALIDATION_LONG" == "1" ]]; then
+  COMMON+=(-DLARATIVA_CLOCK_VALIDATION_LONG=1)
+fi
+REAPER_STRESS_FAST="${LARATIVA_REAPER_STRESS_FAST:-0}"
+case "$REAPER_STRESS_FAST" in 0|1) ;; *) echo 'LARATIVA_REAPER_STRESS_FAST must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$REAPER_STRESS_FAST" == "1" && "$PROCESS_REAPER_STRESS" != "1" ]]; then
+  echo 'LARATIVA_REAPER_STRESS_FAST=1 requires LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' >&2; exit 1
+fi
+case "${LARATIVA_NVME_FAULT_INJECTION:-}" in
+  timeout) COMMON+=(-DLARATIVA_NVME_TEST_INJECT_TIMEOUT=1) ;;
+  badcid) COMMON+=(-DLARATIVA_NVME_TEST_INJECT_BAD_CID=1) ;;
+  "") ;;
+  *) echo 'LARATIVA_NVME_FAULT_INJECTION must be empty, timeout, or badcid' >&2; exit 1 ;;
+esac
+if [[ "${LARATIVA_TEST_IOAPIC_FAIL_IRQ1:-0}" == "1" ]]; then
+  COMMON+=(-DLARATIVA_TEST_IOAPIC_FAIL_IRQ1=1)
+fi
+if [[ "${LARATIVA_TEST_IOAPIC_FAIL_IRQ12:-0}" == "1" ]]; then
+  COMMON+=(-DLARATIVA_TEST_IOAPIC_FAIL_IRQ12=1)
+fi
+if [[ "${LARATIVA_TEST_H2_IRQ_FALLBACK:-0}" == "1" ]]; then
+  COMMON+=(-DLARATIVA_TEST_H2_IRQ_FALLBACK=1)
+fi
+if [[ "${LARATIVA_LARAFS_REBOOT_TEST:-0}" == "1" ]]; then
+  COMMON+=(-DLARATIVA_LARAFS_REBOOT_TEST=1)
+fi
+SOURCES=(
+  "$ROOT/boot/larativa_efi.c"
+  "$ROOT/kernel/kernel.c"
+  "$ROOT/kernel/arch/x86_64/gdt.c"
+  "$ROOT/kernel/arch/x86_64/idt.c"
+  "$ROOT/kernel/arch/x86_64/interrupts.c"
+  "$ROOT/kernel/arch/x86_64/apic.c"
+  "$ROOT/kernel/arch/x86_64/ioapic.c"
+  "$ROOT/kernel/firmware/acpi.c"
+  "$ROOT/kernel/bus/pci/pci.c"
+  "$ROOT/kernel/drivers/storage/nvme.c"
+  "$ROOT/kernel/drivers/usb/hid_boot.c"
+  "$ROOT/kernel/drivers/usb/xhci_ring.c"
+  "$ROOT/kernel/storage/block.c"
+  "$ROOT/kernel/fs/larafs.c"
+  "$ROOT/kernel/fs/tmpfs.c"
+  "$ROOT/kernel/fs/vfs.c"
+  "$ROOT/kernel/services/service.c"
+  "$ROOT/kernel/gui/graphics.c"
+  "$ROOT/kernel/gui/input.c"
+  "$ROOT/kernel/gui/ps2.c"
+  "$ROOT/kernel/gui/desktop.c"
+  "$ROOT/kernel/net/net.c"
+  "$ROOT/kernel/net/transport.c"
+  "$ROOT/kernel/net/wifi_core.c"
+  "$ROOT/kernel/audio/audio.c"
+  "$ROOT/kernel/audio/ac97_bdl.c"
+  "$ROOT/kernel/audio/mixer.c"
+  "$ROOT/kernel/display/gpu.c"
+  "$ROOT/kernel/browser/browser.c"
+  "$ROOT/kernel/browser/browser_service.c"
+  "$ROOT/kernel/diagnostics/hardware.c"
+  "$ROOT/kernel/sched/scheduler.c"
+  "$ROOT/kernel/syscall/syscall.c"
+  "$ROOT/kernel/process/process.c"
+  "$ROOT/kernel/process/elf64.c"
+  "$ROOT/kernel/drivers/serial.c"
+  "$ROOT/kernel/mm/phys.c"
+  "$ROOT/kernel/mm/dma.c"
+  "$ROOT/kernel/mm/vmm.c"
+  "$ROOT/kernel/mm/guarded_stack.c"
+  "$ROOT/kernel/mm/diagnostics.c"
+  "$ROOT/kernel/mm/protect_image.c"
+)
+if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
+  python3 "$ROOT/tools/generate_elf_smoke_image.py"
+  SOURCES+=("$ROOT/kernel/process/elf_smoke_image.c")
+fi
+if [[ "$PROCESS_REAPER_ELF_STRESS" == "1" ]]; then
+  python3 "$ROOT/tools/generate_elf_reaper_image.py"
+  SOURCES+=("$ROOT/kernel/process/elf_reaper_image.c")
+fi
+OBJECTS=()
+for source in "${SOURCES[@]}"; do
+  relative="${source#"$ROOT"/}"
+  object_name="${relative//\//_}"
+  object="$BUILD/${object_name%.*}.obj"
+  clang "${COMMON[@]}" -c "$source" -o "$object"
+  OBJECTS+=("$object")
+done
+USER_DEMO_VARIANT="${LARATIVA_USER_DEMO_VARIANT:-1}"
+case "$USER_DEMO_VARIANT" in 1|2|3) ;; *) echo 'LARATIVA_USER_DEMO_VARIANT must be 1, 2, or 3' >&2; exit 1 ;; esac
+for source in \
+  "$ROOT/kernel/arch/x86_64/descriptor_load.S" \
+  "$ROOT/kernel/arch/x86_64/interrupt_stubs.S"; do
+  relative="${source#"$ROOT"/}"
+  object_name="${relative//\//_}"
+  object="$BUILD/${object_name%.*}.obj"
+  clang --target=x86_64-pc-win32-coff -c "$source" -o "$object"
+  OBJECTS+=("$object")
+done
+USER_DEMO_OBJECT="$BUILD/kernel_process_user_demo.obj"
+USER_DEMO_DEFS=("-DLARATIVA_USER_DEMO_VARIANT=$USER_DEMO_VARIANT" "-DLARATIVA_REAPER_STRESS_FAST=$REAPER_STRESS_FAST")
+if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
+  USER_DEMO_DEFS+=("-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1")
+fi
+clang --target=x86_64-pc-win32-coff "${USER_DEMO_DEFS[@]}" \
+  -c "$ROOT/kernel/process/user_demo.S" -o "$USER_DEMO_OBJECT"
+OBJECTS+=("$USER_DEMO_OBJECT")
+
+lld-link /Brepro /subsystem:efi_application /entry:efi_main /nodefaultlib /machine:x64 \
+  /out:"$BUILD/BOOTX64.EFI" /map:"$BUILD/BOOTX64.map" "${OBJECTS[@]}"
+echo "Built: $BUILD/BOOTX64.EFI"
+echo "Built M9-M14 foundations; ring-3 demo variant=$USER_DEMO_VARIANT (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate."
+mkdir -p "$ROOT/boot_usb/EFI/BOOT"
+cp "$BUILD/BOOTX64.EFI" "$ROOT/boot_usb/EFI/BOOT/BOOTX64.EFI"
+if command -v sha256sum >/dev/null; then
+  (cd "$ROOT" && sha256sum build/BOOTX64.EFI boot_usb/EFI/BOOT/BOOTX64.EFI > build/SHA256SUMS.txt)
+elif command -v shasum >/dev/null; then
+  (cd "$ROOT" && shasum -a 256 build/BOOTX64.EFI boot_usb/EFI/BOOT/BOOTX64.EFI > build/SHA256SUMS.txt)
+fi
+
+{
+  echo "project-version: 0.10.1"
+  echo "clang: $(clang --version | head -n 1)"
+  echo "lld-link: $(lld-link --version | head -n 1)"
+  echo "target: x86_64-pc-win32-coff"
+  echo "compiler-target: x86_64-pc-win32-coff"
+  echo "host-kernel: $(uname -srm 2>/dev/null || echo unknown)"
+  echo "reproducible-link: /Brepro"
+  echo "user-demo-variant: $USER_DEMO_VARIANT"
+  echo "reaper-stress-fast: $REAPER_STRESS_FAST"
+  echo "clock-validation-long: $CLOCK_VALIDATION_LONG"
+  echo "elf-loader-smoke: $ELF_LOADER_SMOKE"
+  echo "elf-loader-first: $ELF_LOADER_FIRST"
+  echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"
+  echo "max-scheduler-tasks: 32"
+} > "$BUILD/TOOLCHAIN.txt"
+echo 'Runtime validation still requires a UEFI VM (QEMU + OVMF).'

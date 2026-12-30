@@ -1,0 +1,21 @@
+# Local compiler/linker outputs
+/build/*
+build/*.obj
+build/*.map
+build/BOOTX64.EFI
+build/SHA256SUMS.txt
+build/TOOLCHAIN.txt
+build/qemu_m8_4/
+boot_usb/EFI/BOOT/BOOTX64.EFI
+LARATIVA_OS_M8_4_BOOTX64.EFI
+
+# Disposable test images and Python caches
+**/LARAFS_TEST_IMAGE.img
+**/__pycache__/
+*.py[cod]
+
+# Clang static analyzer reports
+*.plist
+
+# Generated analyzer reports
+build/ANALYZER_M9_M14.txt

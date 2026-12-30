@@ -1,0 +1,52 @@
+name: LARATIVA OS 0.10.1 required runtime acceptance
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  release-gates:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+      - name: Install LLVM, QEMU, OVMF and build dependencies
+        run: |
+          wget -q https://apt.llvm.org/llvm.sh -O /tmp/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh 17
+          sudo apt-get update
+          sudo apt-get install -y clang-17 lld-17 qemu-system-x86 ovmf python3
+          sudo ln -sf "$(command -v clang-17)" /usr/local/bin/clang
+          sudo ln -sf "$(command -v lld-link-17)" /usr/local/bin/lld-link
+          CLANG_VERSION="$(clang --version | head -1)"
+          LLD_VERSION="$(lld-link --version | head -1)"
+          echo "$CLANG_VERSION"
+          echo "$LLD_VERSION"
+          # Pin the CI artifact toolchain so its EFI hash has a meaningful identity.
+          grep -F '17.0.6' <<< "$CLANG_VERSION"
+          grep -F '17.0.6' <<< "$LLD_VERSION"
+          qemu-system-x86_64 --version | head -1
+      - name: Run full release gates including ELF64 loader smoke
+        run: bash tools/validate_release_0_10.sh
+      - name: Upload exact-commit build and runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-os-0.10.1-runtime-evidence
+          if-no-files-found: warn
+          path: |
+            build/BOOTX64.EFI
+            build/SHA256SUMS.txt
+            build/TOOLCHAIN.txt
+            build/qemu_clock_accuracy/**
+            build/qemu_m8_4/**
+            build/qemu_m10_ring3/**
+            build/qemu_process_reaper/**
+            build/qemu_h1_nvme_fault/**
+            build/qemu_h2_irq_fallback/**
+            build/qemu_larafs_reboot/**
+            build/qemu_elf64_loader/**
+            build/qemu_elf_reaper_stress/**

@@ -1,0 +1,54 @@
+PASS: source exists: boot/larativa_efi.c
+PASS: source exists: kernel/arch/x86_64/apic.c
+PASS: source exists: kernel/arch/x86_64/descriptor_load.S
+PASS: source exists: kernel/arch/x86_64/gdt.c
+PASS: source exists: kernel/arch/x86_64/idt.c
+PASS: source exists: kernel/arch/x86_64/interrupt_stubs.S
+PASS: source exists: kernel/arch/x86_64/interrupts.c
+PASS: source exists: kernel/arch/x86_64/ioapic.c
+PASS: source exists: kernel/audio/ac97_bdl.c
+PASS: source exists: kernel/audio/audio.c
+PASS: source exists: kernel/audio/mixer.c
+PASS: source exists: kernel/browser/browser.c
+PASS: source exists: kernel/browser/browser_service.c
+PASS: source exists: kernel/bus/pci/pci.c
+PASS: source exists: kernel/diagnostics/hardware.c
+PASS: source exists: kernel/display/gpu.c
+PASS: source exists: kernel/drivers/serial.c
+PASS: source exists: kernel/drivers/storage/nvme.c
+PASS: source exists: kernel/drivers/usb/hid_boot.c
+PASS: source exists: kernel/drivers/usb/xhci_ring.c
+PASS: source exists: kernel/firmware/acpi.c
+PASS: source exists: kernel/fs/larafs.c
+PASS: source exists: kernel/fs/tmpfs.c
+PASS: source exists: kernel/fs/vfs.c
+PASS: source exists: kernel/gui/desktop.c
+PASS: source exists: kernel/gui/graphics.c
+PASS: source exists: kernel/gui/input.c
+PASS: source exists: kernel/gui/ps2.c
+PASS: source exists: kernel/kernel.c
+PASS: source exists: kernel/mm/diagnostics.c
+PASS: source exists: kernel/mm/dma.c
+PASS: source exists: kernel/mm/guarded_stack.c
+PASS: source exists: kernel/mm/phys.c
+PASS: source exists: kernel/mm/protect_image.c
+PASS: source exists: kernel/mm/vmm.c
+PASS: source exists: kernel/net/net.c
+PASS: source exists: kernel/net/transport.c
+PASS: source exists: kernel/net/wifi_core.c
+PASS: source exists: kernel/process/elf64.c
+PASS: source exists: kernel/process/elf_smoke_image.c
+PASS: source exists: kernel/process/process.c
+PASS: source exists: kernel/process/user_demo.S
+PASS: source exists: kernel/sched/scheduler.c
+PASS: source exists: kernel/services/service.c
+PASS: source exists: kernel/storage/block.c
+PASS: source exists: kernel/syscall/syscall.c
+Linux source count: 46
+Windows source count: 46
+PASS: build.sh and build.ps1 source lists match
+PASS: Linux and Windows EFI links request reproducible PE timestamps (/Brepro)
+PASS: Linux and Windows builds expose the same reaper stress flag and toolchain manifest
+PASS: optional ELF runtime fixture is gated consistently in Linux and Windows builds
+PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode
+PASS: Linux and Windows toolchain manifests identify project version 0.10.0

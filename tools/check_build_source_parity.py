@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Ensure Linux and Windows build scripts compile the same C/ASM source set."""
+from pathlib import Path
+import re
+root = Path(__file__).resolve().parents[1]
+sh = (root / "build.sh").read_text()
+ps = (root / "build.ps1").read_text()
+sh_sources = {
+    item.replace("\\", "/")
+    for item in re.findall(r'"\$ROOT/((?:boot|kernel)/[^" ]+\.(?:c|S))"', sh)
+}
+ps_sources = {
+    item.replace("\\", "/")
+    for item in re.findall(r"'((?:boot|kernel)\\[^']+\.(?:c|S))'", ps)
+}
+for source in sorted(sh_sources | ps_sources):
+    exists = (root / source).is_file()
+    print(("PASS" if exists else "FAIL") + ": source exists: " + source)
+print("Linux source count:", len(sh_sources))
+print("Windows source count:", len(ps_sources))
+missing_windows = sh_sources - ps_sources
+missing_linux = ps_sources - sh_sources
+for source in sorted(missing_windows):
+    print("FAIL: missing from build.ps1: " + source)
+for source in sorted(missing_linux):
+    print("FAIL: missing from build.sh: " + source)
+assert sh_sources == ps_sources and all((root / source).is_file() for source in sh_sources), "build script source lists diverge"
+print("PASS: build.sh and build.ps1 source lists match")
+assert "/Brepro" in sh and "/Brepro" in ps, "both EFI linkers must use reproducible PE timestamps"
+print("PASS: Linux and Windows EFI links request reproducible PE timestamps (/Brepro)")
+
+assert 'CLOCK_VALIDATION_LONG="${LARATIVA_CLOCK_VALIDATION_LONG:-0}"' in sh and "-DLARATIVA_CLOCK_VALIDATION_LONG=1" in sh and "clock-validation-long: $CLOCK_VALIDATION_LONG" in sh, "Linux build must expose and record the long clock test mode"
+assert "$ClockValidationLong = if ($env:LARATIVA_CLOCK_VALIDATION_LONG)" in ps and "-DLARATIVA_CLOCK_VALIDATION_LONG=1" in ps and "clock-validation-long: $ClockValidationLong" in ps, "Windows build must expose and record the long clock test mode"
+
+assert "LARATIVA_REAPER_STRESS_FAST=$REAPER_STRESS_FAST" in sh, "build.sh must support reaper-only fast assembly"
+assert "LARATIVA_REAPER_STRESS_FAST=$ReaperStressFast" in ps, "build.ps1 must support reaper-only fast assembly"
+assert '"$BUILD/TOOLCHAIN.txt"' in sh and "(Join-Path $Build 'TOOLCHAIN.txt')" in ps, "both builds must record toolchain versions"
+print("PASS: Linux and Windows builds expose the same reaper stress flag and toolchain manifest")
+
+# Fast reaper demo is an explicit test-only variant on both build platforms.
+assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in sh, "Linux build must pass stress-mode guard to assembly"
+assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in ps, "Windows build must pass stress-mode guard to assembly"
+
+assert 'ELF_LOADER_SMOKE="${LARATIVA_ELF_LOADER_SMOKE:-0}"' in sh and 'LARATIVA_ELF_LOADER_SMOKE=1' in sh, "Linux build must gate the ELF runtime fixture behind an explicit smoke flag"
+assert "$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE)" in ps and "kernel\\process\\elf_smoke_image.c" in ps, "Windows build must gate the same ELF runtime fixture"
+print("PASS: optional ELF runtime fixture is gated consistently in Linux and Windows builds")
+
+assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
+print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
+
+assert 'project-version: 0.10.1' in sh and "'project-version: 0.10.1'" in ps, "both build manifests must identify prototype 0.10.1"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.1")
+
+assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
+assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"
+assert 'kernel/process/elf_reaper_image.c' in sh and 'kernel\\process\\elf_reaper_image.c' in ps, "both builds must include the generated ELF reaper fixture in stress mode"
+print("PASS: Linux and Windows builds expose first-process and ELF-reaper stress configurations")

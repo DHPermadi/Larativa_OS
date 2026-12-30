@@ -1,0 +1,98 @@
+#ifndef LARATIVA_MEMORY_H
+#define LARATIVA_MEMORY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define LARATIVA_PAGE_SIZE 4096ULL
+#define LARATIVA_PAGE_SHIFT 12u
+#define LARATIVA_MEMORY_MAX_PHYS_BYTES (64ULL * 1024ULL * 1024ULL * 1024ULL)
+#define LARATIVA_MEMORY_MAX_ALLOCS 2048u
+
+typedef struct {
+    uint64_t total_bytes;
+    uint64_t conventional_bytes;
+    uint64_t reserved_bytes;
+    uint64_t free_bytes;
+    uint64_t allocated_bytes;
+    uint64_t peak_allocated_bytes;
+    uint64_t allocation_count;
+    uint64_t free_count;
+    uint64_t failed_allocations;
+    uint64_t highest_address;
+    uint64_t max_managed_address;
+    uint64_t descriptor_count;
+    uint64_t active_records;
+    uint64_t transient_records;
+    uint64_t persistent_records;
+} larativa_memory_stats_t;
+
+typedef enum {
+    LARATIVA_VM_WRITE = 1u << 0,
+    LARATIVA_VM_USER  = 1u << 1,
+    LARATIVA_VM_EXEC  = 1u << 2,
+    LARATIVA_VM_PWT   = 1u << 3,
+    LARATIVA_VM_PCD   = 1u << 4
+} larativa_vm_flags_t;
+
+typedef struct {
+    uint64_t guard_low;
+    uint64_t stack_base;
+    uint64_t stack_top;
+    uint64_t guard_high;
+    uint64_t physical_base;
+    uint64_t page_count;
+    bool active;
+    bool mapped;
+} larativa_guarded_stack_t;
+
+bool larativa_phys_init(void *memory_map, uint64_t map_size,
+                        uint64_t descriptor_size, uint32_t descriptor_version);
+uint64_t larativa_phys_alloc_pages(uint64_t page_count, uint64_t alignment_pages,
+                                   const char *tag, bool persistent);
+bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count);
+void larativa_phys_get_stats(larativa_memory_stats_t *out_stats);
+void larativa_phys_dump_stats(void);
+void larativa_phys_report_leaks(void);
+
+bool larativa_vmm_init(void);
+bool larativa_vmm_enable_write_protect(void);
+bool larativa_vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
+                           uint32_t flags);
+bool larativa_vmm_unmap_page(uint64_t virtual_address);
+bool larativa_vmm_protect_page(uint64_t virtual_address, uint32_t flags);
+bool larativa_vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
+                            uint64_t page_count, uint32_t flags);
+bool larativa_vmm_unmap_range(uint64_t virtual_address, uint64_t page_count);
+bool larativa_vmm_protect_range(uint64_t virtual_address, uint64_t page_count,
+                                uint32_t flags);
+bool larativa_vmm_translate(uint64_t virtual_address, uint64_t *physical_address,
+                            uint64_t *effective_flags);
+uint64_t larativa_vmm_current_root(void);
+bool larativa_vmm_space_create(uint64_t *out_root);
+/* Base of the dynamically selected canonical lower-half user PML4 region. */
+uint64_t larativa_vmm_user_region_base(void);
+bool larativa_vmm_space_map_user_page(uint64_t root, uint64_t virtual_address,
+                                      uint64_t physical_address, uint32_t flags);
+bool larativa_vmm_space_unmap_user_page(uint64_t root, uint64_t virtual_address,
+                                        uint64_t *out_physical_address);
+bool larativa_vmm_space_destroy(uint64_t root);
+bool larativa_vmm_space_translate(uint64_t root, uint64_t virtual_address,
+                                  uint64_t *physical_address, uint64_t *effective_flags);
+bool larativa_vmm_space_user_range(uint64_t root, uint64_t address, uint64_t length,
+                                   bool require_write, bool require_execute);
+bool larativa_vmm_activate_root(uint64_t root);
+bool larativa_vmm_root_is_valid(uint64_t root);
+bool larativa_vmm_nx_available(void);
+bool larativa_memory_protect_kernel_image(void *image_base, uint64_t image_size);
+
+bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack);
+bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack);
+bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack);
+bool larativa_guarded_stack_is_guard_address(uint64_t fault_address);
+
+bool larativa_memory_self_test(void);
+void larativa_memory_diagnostics_dump(void);
+
+#endif

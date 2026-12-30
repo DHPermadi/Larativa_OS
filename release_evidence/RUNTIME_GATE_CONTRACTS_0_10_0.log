@@ -1,0 +1,20 @@
+PASS: H1 timeout injection occurs only on I/O queue after doorbell
+PASS: H1 bad-CID injection reaches real completion validation
+PASS: H1 acceptance requires controller quarantine and bus-master revoke
+PASS: H1 tests are invoked in test builds after NVMe initialization
+PASS: H2 can inject IRQ1 route failure
+PASS: H2 can inject IRQ12 route failure
+PASS: H2 F3 event emits a polling fallback marker
+PASS: QEMU runner covers H1 timeout and bad CID
+PASS: H1 runner initializes and observes its clock marker
+PASS: QEMU runner covers H2 all, keyboard-only and mouse-only
+PASS: H2 runner requires injected IRQ route failure markers
+PASS: release gate invokes baseline, ring3, reaper, H1, H2, persistence and ELF QEMU suites
+PASS: release gate requires dedicated long clock accuracy run
+PASS: GitHub Actions pins Clang/LLD 17.0.6, installs QEMU/OVMF and runs exact release gate
+PASS: LARAFS persistence test writes existing file and restores read-only
+PASS: LARAFS persistence test separates first and second boot markers
+PASS: QEMU persistence runner reuses same disposable disk
+PASS: ELF runner builds smoke image and requires execution marker
+PASS: 18 runtime fault/persistence/ELF gate contracts
+PASS: all QEMU boot suites require normal clock validation; dedicated 15-second clock test is configured

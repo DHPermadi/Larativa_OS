@@ -1,0 +1,80 @@
+# LARATIVA OS — Prototype 0.10.1 (ELF First-Process & Reaper Stress Fixes)
+
+LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.1 memperbaiki urutan pembuatan address space pada `larativa_process_spawn_elf`, menambah diagnostik penyebab spawn gagal, memperbesar scheduler menjadi 32 slot, dan menambah gate ELF sebagai proses user pertama serta stress 1.000 siklus untuk ELF multi-halaman. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
+
+**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.1 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
+
+## Perubahan utama 0.10.1
+
+- **First ELF process:** `larativa_process_spawn_elf()` kini memanggil `larativa_vmm_space_create()` dan menetapkan `root_created` sebelum meminta `larativa_vmm_user_region_base()`. Gate khusus melewati demo ring-3 agar ELF menjadi address space user pertama.
+- **Spawn diagnostics:** setiap tahap loader melaporkan alasan gagal yang berbeda (argumen/NX/record penuh/parser/address space/user region/PT_LOAD/stack/task capacity/rollback).
+- **Scheduler capacity:** kapasitas task dinaikkan dari 8 menjadi 32 slot. Batas address-space/process ownership tetap 16 agar sesuai kapasitas VMM dan process record.
+- **ELF reaper fixture:** ditambahkan ELF64 static PIC tanpa output yang berakhir melalui syscall exit, dengan RX dan RW/BSS dua halaman. Stress gate melakukan warm-up, 1.000 create/exit/reap, lalu mewajibkan free physical bytes kembali ke baseline.
+- **Runtime gates:** `run_elf64_loader_qemu.sh` sekarang menguji ELF sebagai proses ring-3 pertama. `run_elf_reaper_stress_qemu.sh` menguji 1.000 ELF multi-page, dan keduanya diwajibkan oleh release orchestrator dan CI.
+- **Build options:** `LARATIVA_ELF_LOADER_FIRST=1` memerlukan `LARATIVA_ELF_LOADER_SMOKE=1`; `LARATIVA_PROCESS_REAPER_ELF_STRESS=1` memerlukan `LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1`. Linux dan Windows scripts memakai flag yang sama.
+
+
+### Fondasi yang diwarisi dari 0.10.0
+
+- **Clock policy:** calibrated invariant TSC tetap diprioritaskan. Jika tidak tersedia atau kalibrasinya gagal, kernel membaca ACPI FADT `PM_TMR_BLK` atau `X_PM_TMR_BLK` GAS pada System-I/O, lebar 24/32-bit. PM timer berjalan pada 3.579545 MHz; wrap counter diakumulasikan pada pembacaan clock dan APIC periodic timer interrupt. Jika tidak ada sumber clock yang valid, NVMe tetap fail-closed dan log menjelaskan alasan.
+- **FADT safety:** parser memeriksa panjang tabel, alamat port, address space GAS, bit offset dan akses register 32-bit; resolusi counter tetap ditentukan oleh flag FADT TMR_VAL_EXT. Fallback ini adalah ACPI PM timer; HPET belum diimplementasikan.
+- **Clock gate:** FADT `TMR_VAL_EXT` menentukan counter 24/32-bit; boot normal membandingkan clock terhadap 100 calibrated 100 Hz LAPIC ticks (~1 detik), sedangkan QEMU clock-accuracy suite menggunakan 1.500 ticks (~15 detik). Keduanya memiliki deadline dan spin watchdog.
+- **NVMe timeout:** controller-ready and command waits use monotonic deadlines plus independent hard poll ceilings.
+- **Reaper stress:** mode `LARATIVA_REAPER_STRESS_FAST=1` hanya untuk test build with `LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1`; proses anak melakukan satu yield lalu exit. Demo normal tidak berubah dan tetap menjalankan 16 yield. Runner sekarang default 600 detik (`PROCESS_REAPER_RUN_SECONDS` dapat mengubahnya), dan tetap mewajibkan 1.000 create/exit serta free-page baseline kembali sama.
+- **Diagnostics:** newline literal yang sebelumnya tercetak sebagai `\n` sudah diperbaiki menjadi baris log sebenarnya.
+- **Toolchain identity:** `build.sh` dan `build.ps1` menghasilkan `build/TOOLCHAIN.txt` berisi versi Clang/LLD, target, `/Brepro`, demo variant, dan stress flag. `/Brepro` menjaga reproducibility dengan input dan versi toolchain yang sama; hash lintas versi compiler/linker tidak dijamin sama.
+- **ELF64 loader:** hanya static PIC `ET_DYN` x86-64. `ET_EXEC`, PT_DYNAMIC, PT_INTERP, relocation sections, TLS, dan executable stack ditolak. Loader bukan dynamic linker dan belum kompatibel dengan binary Linux umum.
+- **CI:** `.github/workflows/larativa-0-10-runtime.yml` memasang QEMU/OVMF dan menjalankan seluruh runtime release gate termasuk ELF smoke pada push, pull request, atau manual dispatch. Workflow memverifikasi Clang dan LLD upstream versi 17.0.6, lalu menjalankan release gate penuh. Workflow belum dijalankan karena repository belum dipush/trigger pada remote GitHub.
+
+## Fitur dan batas implementasi
+
+| Area | Fondasi yang tersedia | Belum dianggap selesai |
+|---|---|---|
+| M9 input | PS/2 IRQ1/IRQ12 melalui I/O APIC, antrean event, desktop wake, polling fallback | USB HID controller runtime dan hardware input acceptance |
+| M10 user mode | Dua demo ring 3, CR3/TSS switching, syscall, pointer validation, process ownership/reaper, static PIC ET_DYN loader | Multi-process stress, ELF QEMU execution, process-fault/reload stress, ELF relocations and dynamic linking |
+| M11 storage | NVMe CID/quarantine, monotonic deadline + CAP.TO, opt-in write/flush, bounded LaraFS in-place write | Journal/COW, metadata transactions, crash/power-loss recovery dan 2-boot QEMU acceptance 0.9.4 |
+| M12 USB | HID boot report parser, software xHCI transfer ring | xHCI controller initialization, enumeration, descriptors, event ring dan hotplug |
+| M13 network | DHCP/DNS parser, limited TCP state core | NIC RX/TX, full TCP data plane, TLS/HTTPS |
+| M14+ hardware | DMA allocator, IOMMU fail-closed, AC'97 BDL helper | IOMMU domains, audio streaming DMA, Wi-Fi chipset/firmware dan GPU acceleration |
+
+## Validasi di workspace ini
+
+`bash build.sh`, `bash tests/run_host_tests.sh`, `bash tools/analyze_m9_m14.sh`, dan semua checker source/static dijalankan. `tools/validate.sh` menjalankan kelompok yang sama dalam satu alur, tetapi pada workspace ini invokasi gabungan mencapai batas waktu saat fase host tests; host suite yang dijalankan terpisah selesai PASS. Host tests mencakup malformed ELF64, valid ELF smoke/reaper fixtures, first-process ordering contracts, process-spawn diagnostics, scheduler capacity, synthetic ACPI FADT, PM timer 24/32-bit arithmetic, LaraFS host persistence, NVMe deadline contracts, dan M9–M14 parser/structure tests. Validator gabungan pernah mencapai timeout ketika analyzer dijalankan setelah host tests; log status memisahkan hasil per kelompok.
+
+`build/TOOLCHAIN.txt` mencatat Clang 17.0.0 dan LLD 17.0.0 untuk build ini. Dua clean build Linux dengan toolchain/input sama harus menghasilkan EFI hash yang sama setelah `/Brepro`. Ini tidak menyatakan hash dari toolchain lain akan identik. Windows PowerShell build belum dijalankan di workspace ini.
+
+QEMU dan OVMF tidak terpasang. Karena itu boot baseline, clock accuracy runtime, ring 3, reaper 1.000 siklus, H1 timeout/bad-CID, H2 route-failure fallback, LaraFS NVMe two-boot readback, dan ELF ring-3 smoke **belum dijalankan di sini**. CI disiapkan, tetapi belum ada hasil workflow dari GitHub.
+
+## Build dan tes
+
+Linux:
+
+```bash
+bash build.sh
+bash tools/validate.sh
+bash tools/validate_release_0_10.sh  # requires QEMU + OVMF; full runtime gate including ELF smoke
+```
+
+Host tests:
+
+```bash
+bash tests/run_host_tests.sh
+```
+
+Windows PowerShell (LLVM Clang + LLD):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+## Kebijakan storage dan release
+
+- NVMe/block write tetap **disabled by default**. Hanya explicit test build yang mengaktifkan write pada disposable virtual disk. Jangan gunakan disk host/produksi.
+- LARAFS v1 belum memiliki journal/COW, metadata transactions atau power-loss recovery. Two-boot clean write/flush/readback bukan bukti crash consistency.
+- IOMMU-present systems tetap fail-closed sampai domain/mapping IOMMU benar-benar tersedia.
+- ELF loader saat ini menerima hanya static PIC `ET_DYN` dengan tanpa relocations/dynamic linking; jangan menganggapnya ELF loader umum. Jalankan ELF smoke QEMU sebelum memperluasnya.
+- Status milestone harus didukung oleh source commit, versi toolchain, SHA-256 EFI, konfigurasi QEMU/OVMF, serial log dan output gate. Static/host PASS tidak pernah menggantikan runtime PASS.
+
+## Riwayat
+
+Riwayat milestone 0.8.5 sampai 0.10.1 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_1.md`](docs/RELEASE_0_10_1.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).

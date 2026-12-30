@@ -1,0 +1,20 @@
+Local toolchain: Swift Clang 17.0.0 / LLD 17.0.0
+Target: x86_64-pc-win32-coff
+Link option: /Brepro
+
+Default EFI:
+File: LARATIVA_OS_0_10_0_BOOTX64_DEFAULT.EFI
+Size: 139264 bytes
+SHA-256: 8ce5d72b94d8aa063dc3ef02f5eb3856954908d55ab477e0c4a9ac89e86f51da
+
+ELF smoke EFI:
+File: LARATIVA_OS_0_10_0_BOOTX64_ELF_SMOKE.EFI
+Size: 147968 bytes
+SHA-256: 0d679b2274449dca36dd139ca9640681de2b4e16be5f65b2d349982298671838
+
+Reproducibility checks:
+- Default build #1 and #2 produced identical default EFI SHA-256.
+- ELF smoke build used LARATIVA_ELF_LOADER_SMOKE=1 and produced the separate smoke EFI.
+- Default build was restored after the smoke build; restored hash matches default build #1 and #2.
+- build/BOOTX64.EFI and boot_usb/EFI/BOOT/BOOTX64.EFI are byte-identical after restore.
+These hashes apply to the recorded local Swift toolchain, not to CI Clang/LLD 17.0.6.

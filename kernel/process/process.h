@@ -1,0 +1,17 @@
+#ifndef LARATIVA_PROCESS_H
+#define LARATIVA_PROCESS_H
+#include <stdbool.h>
+#include <stdint.h>
+#include "../include/larativa_kernel.h"
+bool larativa_process_create_demo_tasks(void);
+/* Loads a bounded static PIC ELF64 ET_DYN image without dynamic linking from kernel-readable memory. */
+uint32_t larativa_process_spawn_elf(const void *image, uint64_t image_size, const char *name);
+uint32_t larativa_process_spawn_demo_task(const char *name);
+bool larativa_process_reap_task(uint32_t task_id, uint64_t address_space_root);
+void larativa_process_reap_orphaned(void);
+bool larativa_process_task_active(uint32_t task_id);
+uint64_t larativa_process_reaped_count(void);
+#ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
+void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument);
+#endif
+#endif

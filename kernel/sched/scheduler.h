@@ -35,6 +35,8 @@ uint32_t larativa_scheduler_create_user_task(const char *name, uint64_t address_
                                              uint64_t entry_point, uint64_t user_stack_base,
                                              uint64_t user_stack_top);
 uint32_t larativa_scheduler_current_task_id(void);
+/* Counts boot-created user/dead tasks below an exclusive task ID whose scheduler resources are not fully reaped. */
+uint32_t larativa_scheduler_count_unreaped_boot_tasks_before(uint32_t exclusive_task_id);
 larativa_interrupt_frame_t *larativa_scheduler_exit_current_from_interrupt(larativa_interrupt_frame_t *frame);
 void larativa_scheduler_start(void) LARATIVA_NORETURN;
 larativa_interrupt_frame_t *larativa_scheduler_on_timer(larativa_interrupt_frame_t *frame);

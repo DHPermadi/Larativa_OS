@@ -1,4 +1,4 @@
-name: LARATIVA OS 0.10.2 required runtime acceptance
+name: LARATIVA OS 0.10.3 Task 1 ELF reaper stress acceptance
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: larativa-os-0.10.2-runtime-evidence
+          name: larativa-os-0.10.3-task-1-runtime-evidence
           if-no-files-found: warn
           path: |
             build/BOOTX64.EFI

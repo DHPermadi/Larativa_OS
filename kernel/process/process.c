@@ -423,23 +423,31 @@ static uint32_t count_used_process_records(void) {
     return count;
 }
 
-/* Existing boot demos and ELF smoke tasks must be fully reaped before warm-up
-   and baseline capture. Count ownership records, not only active tasks: a
-   dead/orphaned record is still owned memory and must not contaminate baseline. */
-static bool wait_for_boot_process_records_to_drain(uint32_t *out_initial_count) {
+/* All boot-created user tasks precede the stress task in the scheduler table.
+   Drain both process ownership records and scheduler task records: neither
+   ownership-table emptiness nor a task's DEAD state alone proves that the
+   address space, guarded kernel stack, and scheduler slot are fully reclaimed. */
+static bool wait_for_boot_process_records_to_drain(uint32_t exclusive_task_id,
+                                                   uint32_t *out_initial_records,
+                                                   uint32_t *out_initial_tasks) {
     larativa_scheduler_stats_t start_stats, current_stats;
     larativa_scheduler_get_stats(&start_stats);
-    uint32_t initial_count = count_used_process_records();
-    if (out_initial_count) *out_initial_count = initial_count;
+    uint32_t initial_records = count_used_process_records();
+    uint32_t initial_tasks = larativa_scheduler_count_unreaped_boot_tasks_before(exclusive_task_id);
+    if (out_initial_records) *out_initial_records = initial_records;
+    if (out_initial_tasks) *out_initial_tasks = initial_tasks;
 
     for (uint32_t yields = 0; yields < LARATIVA_REAPER_BOOT_DRAIN_MAX_YIELDS; ++yields) {
-        if (count_used_process_records() == 0u) return true;
+        uint32_t records = count_used_process_records();
+        uint32_t tasks = larativa_scheduler_count_unreaped_boot_tasks_before(exclusive_task_id);
+        if (records == 0u && tasks == 0u) return true;
         larativa_scheduler_get_stats(&current_stats);
         if ((current_stats.ticks - start_stats.ticks) >= LARATIVA_REAPER_BOOT_DRAIN_MAX_TICKS)
             break;
         larativa_scheduler_yield();
     }
-    return count_used_process_records() == 0u;
+    return count_used_process_records() == 0u &&
+           larativa_scheduler_count_unreaped_boot_tasks_before(exclusive_task_id) == 0u;
 }
 
 static uint32_t spawn_reaper_stress_child(const char *name) {
@@ -454,14 +462,24 @@ static uint32_t spawn_reaper_stress_child(const char *name) {
 void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
     (void)argument;
     uint32_t boot_owned_records = 0;
-    if (!wait_for_boot_process_records_to_drain(&boot_owned_records)) {
-        larativa_serial_write("[FAIL] Process reaper could not drain boot-time process records before baseline; remaining=");
+    uint32_t boot_unreaped_tasks = 0;
+    uint32_t task_id_limit = larativa_scheduler_current_task_id();
+    if (!wait_for_boot_process_records_to_drain(task_id_limit, &boot_owned_records,
+                                                &boot_unreaped_tasks)) {
+        larativa_serial_write("[FAIL] Process reaper could not drain boot resources before baseline; records=");
         larativa_serial_write_u64(count_used_process_records());
+        larativa_serial_write(" pending_tasks=");
+        larativa_serial_write_u64(larativa_scheduler_count_unreaped_boot_tasks_before(task_id_limit));
         larativa_serial_write("\n");
         larativa_scheduler_task_exit();
     }
     larativa_serial_write("[REAPER] Boot process records drained before warm-up; initial_records=");
     larativa_serial_write_u64(boot_owned_records);
+    larativa_serial_write(" initial_unreaped_tasks=");
+    larativa_serial_write_u64(boot_unreaped_tasks);
+    larativa_serial_write("\n");
+    larativa_serial_write("[REAPER] Boot scheduler task resources drained; pending_boot_tasks=0; task_id_limit=");
+    larativa_serial_write_u64(task_id_limit);
     larativa_serial_write("\n");
 
     /* Warm the kernel stack arena once; its intermediate kernel page-table pages are retained. */

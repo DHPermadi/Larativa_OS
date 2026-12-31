@@ -1,0 +1,12 @@
+PASS: process capacity is explicitly bounded at 16, matching the VMM root registry
+PASS: boot-process drain counts all used ownership records under IRQ protection
+PASS: boot-process drain includes scheduler task records until TASK_UNUSED/reap completion
+PASS: boot user tasks are created before the stress task and therefore below its ID cutoff
+PASS: boot-process drain is bounded by scheduler ticks and yield watchdog
+PASS: drain completes before stress warm-up spawn
+PASS: warm-up record is gone before free-page baseline is captured
+PASS: runner requires process-record, scheduler-resource and post-warm-up baseline markers
+PASS: runner can boot the exact packaged stress EFI without silently rebuilding it
+PASS: runner rejects per-process ELF fixture failure marker
+PASS: ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits
+PASS: docs explicitly describe 16 concurrent user-process slots

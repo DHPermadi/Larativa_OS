@@ -487,6 +487,23 @@ uint32_t larativa_scheduler_create_user_task(const char *name, uint64_t address_
 
 uint32_t larativa_scheduler_current_task_id(void) { return g_current_task; }
 
+uint32_t larativa_scheduler_count_unreaped_boot_tasks_before(uint32_t exclusive_task_id) {
+    if (!g_scheduler_initialized) return UINT32_MAX;
+    uint64_t irq_flags = larativa_irq_save();
+    uint32_t limit = exclusive_task_id < g_task_count ? exclusive_task_id : g_task_count;
+    uint32_t pending = 0;
+    for (uint32_t id = 1u; id < limit; ++id) {
+        const larativa_task_record_t *task = &g_task_records[id];
+        /* User-mode remains set until both process pages and the guarded kernel
+           stack have been reclaimed. Include any DEAD/REAPING kernel task too,
+           so a boot-time deferred stack cleanup cannot contaminate the baseline. */
+        if (task->user_mode || task->state == TASK_DEAD || task->state == TASK_REAPING)
+            ++pending;
+    }
+    larativa_irq_restore(irq_flags);
+    return pending;
+}
+
 larativa_interrupt_frame_t *larativa_scheduler_exit_current_from_interrupt(larativa_interrupt_frame_t *frame) {
     if (!frame || !g_scheduler_active || g_current_task == LARATIVA_TASK_BOOTSTRAP_ID ||
         g_current_task >= g_task_count) return frame;

@@ -48,8 +48,8 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.2' in sh and "'project-version: 0.10.2'" in ps, "both build manifests must identify prototype 0.10.2"
-print("PASS: Linux and Windows toolchain manifests identify project version 0.10.2")
+assert 'project-version: 0.10.3' in sh and "'project-version: 0.10.3'" in ps, "both build manifests must identify prototype 0.10.3"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.3")
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
 assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"

@@ -1,5 +1,14 @@
 # LARATIVA OS Changelog
 
+## Prototype 0.10.3 — Complete ELF Reaper Boot-Task Drain
+
+- Stress baseline now waits for both process ownership records and scheduler task records created before the stress task. A user task remains pending until the scheduler has reclaimed its address space, guarded kernel stack, and marked its slot unused.
+- The exclusive task-ID boundary is captured from the current stress task; `kernel.c` creates demo/ELF boot processes before it.
+- The QEMU runner now requires an explicit scheduler-resource-drain marker before accepting warm-up or baseline markers.
+- Added static regression checks for the scheduler task drain and boot creation order.
+- No other task in the user's 10-task queue was started.
+- QEMU runtime remains NOT RUN in this workspace because QEMU/OVMF are unavailable.
+
 ## Prototype 0.10.2 — ELF Reaper Baseline Fix
 
 - Drain all boot-created user-process ownership records before reaper warm-up and free-page baseline capture; drain has tick and yield watchdogs.

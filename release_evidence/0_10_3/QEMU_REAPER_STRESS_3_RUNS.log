@@ -1,0 +1,12 @@
+=== RUN 1: bash tools/run_elf_reaper_stress_qemu.sh ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN (qemu-system-x86_64 missing)
+=== RUN 2: bash tools/run_elf_reaper_stress_qemu.sh ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN (qemu-system-x86_64 missing)
+=== RUN 3: bash tools/run_elf_reaper_stress_qemu.sh ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN (qemu-system-x86_64 missing)

@@ -1,0 +1,1 @@
+NOT RUN: QEMU did not start because qemu-system-x86_64 is unavailable. No serial.log exists; no serial output is fabricated.

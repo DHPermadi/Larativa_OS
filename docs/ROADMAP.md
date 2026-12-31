@@ -4,8 +4,8 @@ Milestones are accepted only when source/build/host/static checks and the specif
 
 | Milestone | Implemented foundation | Runtime acceptance | Current status |
 |---|---|---|---|
-| M0–M3 | UEFI boot, GDT/TSS/IDT, exceptions, memory map, allocator, VMM, page teardown and guarded stacks | Boot exact EFI; memory/page-table/fault tests; reaper reclamation stress | Source/static PASS; 0.10.2 runtime pending |
-| M4 | APIC timer, ring-0 scheduler, IPC, complete 176-byte IRETQ frame with RSP/SS | >=8192 context switches; both workers; exact IPC; no faults | Prior Claude runtime reports are attributed external evidence; exact 0.10.2 gate pending |
+| M0–M3 | UEFI boot, GDT/TSS/IDT, exceptions, memory map, allocator, VMM, page teardown and guarded stacks | Boot exact EFI; memory/page-table/fault tests; reaper reclamation stress | Source/static PASS; 0.10.3 runtime pending |
+| M4 | APIC timer, ring-0 scheduler, IPC, complete 176-byte IRETQ frame with RSP/SS | >=8192 context switches; both workers; exact IPC; no faults | Prior Claude runtime reports are attributed external evidence; exact 0.10.3 gate pending |
 | M5 | ACPI/PCI/I/O APIC, NVMe discovery, invariant-TSC or ACPI PM timer deadline clock, TMR_VAL_EXT width decode, triple sampling, bounded 1s/15s clock gates and CAP.TO | q35 PM timer accuracy; H1 timeout/bad-CID injection; controller quarantine; no late DMA | Source/host/static PASS; QEMU pending |
 | M6 | LaraFS/tmpfs/VFS, bounded in-place write, block RMW/flush, explicit write gate | Disposable virtual NVMe write/flush/readback across two separate UEFI boots | Host image persistence PASS; QEMU two-boot pending; no journal/power-loss recovery |
 | M7–M8.5 | GOP desktop, input event queue, service-state UI, browser/audio/network foundations | Boot exact EFI, desktop, input and service-state checks | Source/host/static PASS; QEMU pending |
@@ -29,7 +29,7 @@ Local workspace results:
 - Clean default EFI build, host tests, malformed ELF parser/fixture tests, source/static validators, 47/47 Linux/Windows source-list parity, and Clang Static Analyzer (19 translation units) pass.
 - Default and ELF-smoke EFI candidates both compile. Two clean default builds with the same local toolchain produce identical SHA-256.
 - Local toolchain is Swift Clang/LLD 17.0.0. CI pins upstream LLVM 17.0.6; CI hash is the official artifact hash if the workflow runs. `TOOLCHAIN.txt` must accompany every EFI.
-- QEMU/OVMF are not installed in this workspace, so no 0.10.2 boot or ELF runtime PASS is claimed. GitHub workflow is prepared but has not been pushed/triggered.
+- QEMU/OVMF are not installed in this workspace, so no 0.10.3 boot or ELF runtime PASS is claimed. GitHub workflow is prepared but has not been pushed/triggered.
 
 Before extending ELF support, run the exact-commit QEMU+OVMF gates: long clock accuracy; scheduler/IPC; three ring-3 variants; 1,000-cycle reaper and free-page baseline; H1/H2 fault injection; LaraFS two-boot persistence on a disposable NVMe image; and ELF smoke with the exact smoke EFI. Extend reaper/load tests to multi-page images, concurrent children, fault exits and mid-load rollback before adding broader ELF features.
 

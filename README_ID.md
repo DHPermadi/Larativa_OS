@@ -1,10 +1,16 @@
-# LARATIVA OS — Prototype 0.10.2 (ELF Reaper Baseline & Per-Process Memory Checks)
+# LARATIVA OS — Prototype 0.10.3 (ELF Reaper Scheduler-Task Drain)
 
-LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.2 memperbaiki baseline stress reaper agar semua proses user yang dibuat saat boot benar-benar direap sebelum warm-up dan pengukuran free-page baseline. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
+LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.3 memperkuat gate ELF reaper stress: baseline menunggu ownership record proses dan task scheduler boot yang masih memiliki resource sampai proses reaper menyelesaikan seluruh cleanup. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
 
-**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.2 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
+**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.3 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
 
-## Perubahan utama 0.10.2
+## Perubahan utama 0.10.3
+
+- **Complete boot-process drain:** sebelum warm-up dan baseline, stress worker menunggu ownership record kosong serta semua user/dead/reaping task yang dibuat sebelum stress task telah benar-benar kembali ke `TASK_UNUSED` setelah stack dan address space dibebaskan. Batas tick dan yield watchdog tetap aktif.
+- **Exact boot-task boundary:** task ID stress saat ini menjadi batas eksklusif; semua proses boot dibuat lebih awal di `kernel.c`, sehingga masuk ke pemeriksaan drain.
+- **Runtime acceptance:** runner wajib melihat marker drain scheduler, marker baseline pasca-warm-up, dan hasil 1.000 siklus. Tugas lain tidak termasuk perubahan rilis ini.
+
+## Riwayat fitur 0.10.2
 
 - **Reliable reaper baseline:** semua ownership record proses yang dibuat selama boot harus menjadi kosong sebelum warm-up. Drain memiliki batas 2.000 scheduler ticks dan yield watchdog, serta menghasilkan log jumlah record awal. Baseline baru diambil setelah warm-up ikut direap dan tidak tersisa ownership record.
 - **Per-process ELF verification:** setiap stress ELF membaca initialized RW data, memeriksa zeroed BSS di awal dan akhir dua halaman, menulis/membaca sentinel pada kedua halaman, melakukan syscall yield, lalu memverifikasi data sekali lagi sebelum exit. Kegagalan menulis `[ELF-REAPER-FAIL]` dan membuat gate gagal.
@@ -83,4 +89,4 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Riwayat
 
-Riwayat milestone 0.8.5 sampai 0.10.2 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_2.md`](docs/RELEASE_0_10_2.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+Riwayat milestone 0.8.5 sampai 0.10.3 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_3.md`](docs/RELEASE_0_10_3.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).

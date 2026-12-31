@@ -1,0 +1,356 @@
+name: LARATIVA OS Windows build.ps1 acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/larativa-windows-build-acceptance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout exact source commit
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: c01c085f6235978881e2ca7330b131726c4cc5fa
+          fetch-depth: 0
+
+      - name: Initialize evidence and verify source identity
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Evidence = Join-Path $env:GITHUB_WORKSPACE 'windows-build-evidence'
+          New-Item -ItemType Directory -Force -Path $Evidence | Out-Null
+          'NOT RUN' | Set-Content (Join-Path $Evidence 'build.verdict')
+          'NOT RUN' | Set-Content (Join-Path $Evidence 'build.ps1.exit-code')
+          'NOT RUN' | Set-Content (Join-Path $Evidence 'llvm-install.status')
+
+          $ExpectedCommit = 'c01c085f6235978881e2ca7330b131726c4cc5fa'
+          $ActualCommit = ''
+          try { $ActualCommit = (& git rev-parse HEAD 2>&1 | Out-String).Trim() } catch { }
+          $BuildScriptBlob = ''
+          try { $BuildScriptBlob = (& git hash-object -- build.ps1 2>&1 | Out-String).Trim() } catch { }
+          $BuildScriptSha256 = 'NOT VERIFIED'
+          if (Test-Path '.\build.ps1') {
+            $BuildScriptSha256 = (Get-FileHash -Algorithm SHA256 '.\build.ps1').Hash.ToLowerInvariant()
+          }
+
+          @(
+            "expected_source_commit=$ExpectedCommit"
+            "actual_source_commit=$ActualCommit"
+            "git_build_ps1_blob=$BuildScriptBlob"
+            "build_ps1_sha256=$BuildScriptSha256"
+            "expected_build_ps1_blob=1e1e4e8ebe0a5f6b836bed9e71b352c6cfdd6975"
+            "powershell_version=$($PSVersionTable.PSVersion)"
+            "windows_version=$([Environment]::OSVersion.Version)"
+            "git_version=$((& git --version 2>&1 | Out-String).Trim())"
+            "runner_os=$env:RUNNER_OS"
+            "runner_arch=$env:RUNNER_ARCH"
+            "workflow_source_commit=$ExpectedCommit"
+            "build_command=powershell.exe -ExecutionPolicy Bypass -File .\build.ps1"
+            "build_options=build.ps1 defaults; no optional LARATIVA_* test flags supplied"
+          ) | Set-Content -Encoding utf8 (Join-Path $Evidence 'source-and-runner.txt')
+
+          if ($ActualCommit -ne $ExpectedCommit) {
+            "Source identity mismatch; build.ps1 was not run." | Set-Content (Join-Path $Evidence 'not-run-reason.txt')
+            throw "Checkout identity mismatch. Expected $ExpectedCommit, got $ActualCommit"
+          }
+          if ($BuildScriptBlob -ne '1e1e4e8ebe0a5f6b836bed9e71b352c6cfdd6975') {
+            "build.ps1 Git blob does not match the reviewed source file; build.ps1 was not run." |
+              Set-Content (Join-Path $Evidence 'not-run-reason.txt')
+            throw "build.ps1 blob mismatch: $BuildScriptBlob"
+          }
+
+      - name: Install pinned LLVM 17.0.6 for Windows
+        if: steps.checkout.outcome == 'success'
+        continue-on-error: true
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Evidence = Join-Path $env:GITHUB_WORKSPACE 'windows-build-evidence'
+          $Transcript = Join-Path $Evidence 'llvm-install.log'
+          Start-Transcript -Path $Transcript -Force | Out-Null
+          $InstallStatus = 'FAIL'
+          try {
+            $InstallerUrl = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.6/LLVM-17.0.6-win64.exe'
+            $Installer = Join-Path $env:RUNNER_TEMP 'LLVM-17.0.6-win64.exe'
+            Write-Host "installer_url=$InstallerUrl"
+            Invoke-WebRequest -Uri $InstallerUrl -OutFile $Installer -MaximumRedirection 10
+            if (-not (Test-Path $Installer) -or (Get-Item $Installer).Length -lt 1000000) {
+              throw 'LLVM installer download is missing or unexpectedly small.'
+            }
+            $InstallerSha256 = (Get-FileHash -Algorithm SHA256 $Installer).Hash.ToLowerInvariant()
+            @(
+              "installer_url=$InstallerUrl"
+              "installer_sha256=$InstallerSha256"
+              "installer_bytes=$((Get-Item $Installer).Length)"
+            ) | Set-Content -Encoding utf8 (Join-Path $Evidence 'llvm-installer.txt')
+
+            $InstallProcess = Start-Process -FilePath $Installer -ArgumentList '/S', '/D=C:\LLVM' -Wait -PassThru
+            "installer_exit_code=$($InstallProcess.ExitCode)" | Add-Content (Join-Path $Evidence 'llvm-installer.txt')
+            if ($InstallProcess.ExitCode -ne 0) {
+              throw "LLVM installer exited with code $($InstallProcess.ExitCode)."
+            }
+
+            $LlvmBin = 'C:\LLVM\bin'
+            $Clang = Join-Path $LlvmBin 'clang.exe'
+            $Linker = Join-Path $LlvmBin 'lld-link.exe'
+            if (-not (Test-Path $Clang) -or -not (Test-Path $Linker)) {
+              throw 'Pinned LLVM installation did not provide clang.exe and lld-link.exe in C:\LLVM\bin.'
+            }
+
+            $ClangVersion = (& $Clang --version 2>&1 | Out-String).Trim()
+            $LinkerVersion = (& $Linker --version 2>&1 | Out-String).Trim()
+            @(
+              "clang_path=$Clang"
+              $ClangVersion
+              "lld_link_path=$Linker"
+              $LinkerVersion
+            ) | Set-Content -Encoding utf8 (Join-Path $Evidence 'tool-versions.txt')
+
+            if ($ClangVersion -notmatch '17\.0\.6') { throw "Unexpected Clang version: $ClangVersion" }
+            if ($LinkerVersion -notmatch '17\.0\.6') { throw "Unexpected LLD version: $LinkerVersion" }
+
+            Add-Content -Path $env:GITHUB_PATH -Value $LlvmBin -Encoding utf8
+            $InstallStatus = 'PASS'
+            Write-Host 'PASS: pinned LLVM 17.0.6 tools installed and version-checked.'
+          }
+          catch {
+            "LLVM setup error: $($_.Exception.Message)" | Add-Content (Join-Path $Evidence 'llvm-install-error.txt')
+            throw
+          }
+          finally {
+            $InstallStatus | Set-Content (Join-Path $Evidence 'llvm-install.status')
+            Stop-Transcript | Out-Null
+          }
+
+      - name: Run documented Windows build.ps1 command
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $Evidence = Join-Path $env:GITHUB_WORKSPACE 'windows-build-evidence'
+          $Log = Join-Path $Evidence 'build.ps1.log'
+          $ExitFile = Join-Path $Evidence 'build.ps1.exit-code'
+          $VerdictFile = Join-Path $Evidence 'build.verdict'
+
+          $ActualCommit = ''
+          try { $ActualCommit = (& git rev-parse HEAD 2>&1 | Out-String).Trim() } catch { }
+          if ($ActualCommit -ne 'c01c085f6235978881e2ca7330b131726c4cc5fa') {
+            'NOT RUN' | Set-Content $ExitFile
+            'NOT RUN' | Set-Content $VerdictFile
+            'Pinned source checkout is unavailable; build.ps1 was not executed.' |
+              Set-Content (Join-Path $Evidence 'not-run-reason.txt')
+            Write-Host 'NOT RUN: source checkout identity is not verified.'
+            exit 0
+          }
+
+          $Clang = Get-Command clang -ErrorAction SilentlyContinue
+          $Linker = Get-Command lld-link -ErrorAction SilentlyContinue
+          if (-not $Clang -or -not $Linker) {
+            'NOT RUN' | Set-Content $ExitFile
+            'NOT RUN' | Set-Content $VerdictFile
+            'LLVM setup did not provide both clang and lld-link; build.ps1 was not executed.' |
+              Set-Content (Join-Path $Evidence 'not-run-reason.txt')
+            Write-Host 'NOT RUN: clang or lld-link is unavailable.'
+            exit 0
+          }
+
+          @(
+            'powershell.exe -ExecutionPolicy Bypass -File .\build.ps1'
+            "clang_command=$($Clang.Source)"
+            "lld_link_command=$($Linker.Source)"
+            'optional LARATIVA_* build flags are unset; build.ps1 defaults are used'
+          ) | Set-Content -Encoding utf8 (Join-Path $Evidence 'build.ps1.command.txt')
+
+          Push-Location $env:GITHUB_WORKSPACE
+          try {
+            & powershell.exe -ExecutionPolicy Bypass -File .\build.ps1 2>&1 |
+              Tee-Object -FilePath $Log
+            $BuildExitCode = $LASTEXITCODE
+            if ($null -eq $BuildExitCode) { $BuildExitCode = 1 }
+          }
+          catch {
+            "PowerShell invocation error: $($_.Exception.Message)" |
+              Add-Content $Log
+            $BuildExitCode = 1
+          }
+          finally {
+            Pop-Location
+          }
+
+          "$BuildExitCode" | Set-Content $ExitFile
+          if ($BuildExitCode -eq 0) {
+            'PENDING OUTPUT VERIFICATION' | Set-Content $VerdictFile
+            Write-Host 'build.ps1 process exit code: 0; generated outputs will be verified in the evidence step.'
+          }
+          else {
+            'FAIL' | Set-Content $VerdictFile
+            Write-Host "build.ps1 process exit code: $BuildExitCode"
+          }
+          exit 0
+
+      - name: Verify EFI outputs, checksums and collect evidence
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Root = $env:GITHUB_WORKSPACE
+          $Evidence = Join-Path $Root 'windows-build-evidence'
+          New-Item -ItemType Directory -Force -Path $Evidence | Out-Null
+
+          $ExitFile = Join-Path $Evidence 'build.ps1.exit-code'
+          $VerdictFile = Join-Path $Evidence 'build.verdict'
+          if (-not (Test-Path $ExitFile)) { 'NOT RUN' | Set-Content $ExitFile }
+          if (-not (Test-Path $VerdictFile)) { 'NOT RUN' | Set-Content $VerdictFile }
+
+          $ExitValue = (Get-Content $ExitFile -Raw).Trim()
+          $Verdict = 'NOT RUN'
+          $OutputReport = @()
+          $BuildEfi = Join-Path $Root 'build\BOOTX64.EFI'
+          $UsbEfi = Join-Path $Root 'boot_usb\EFI\BOOT\BOOTX64.EFI'
+          $ToolchainManifest = Join-Path $Root 'build\TOOLCHAIN.txt'
+          $ChecksumManifest = Join-Path $Root 'build\SHA256SUMS.txt'
+
+          if ($ExitValue -match '^\d+$') {
+            if ([int]$ExitValue -ne 0) {
+              $Verdict = 'FAIL'
+              $OutputReport += "build.ps1_exit_code=$ExitValue"
+            }
+            else {
+              $Missing = @()
+              foreach ($Required in @($BuildEfi, $UsbEfi, $ToolchainManifest, $ChecksumManifest)) {
+                if (-not (Test-Path $Required -PathType Leaf)) { $Missing += $Required }
+              }
+              if ($Missing.Count -gt 0) {
+                $Verdict = 'FAIL'
+                $OutputReport += 'missing_required_outputs:'
+                $OutputReport += $Missing
+              }
+              else {
+                $BuildHash = (Get-FileHash -Algorithm SHA256 $BuildEfi).Hash.ToLowerInvariant()
+                $UsbHash = (Get-FileHash -Algorithm SHA256 $UsbEfi).Hash.ToLowerInvariant()
+                $BuildSize = (Get-Item $BuildEfi).Length
+                $UsbSize = (Get-Item $UsbEfi).Length
+                $Manifest = Get-Content $ChecksumManifest -Raw
+                $ManifestBuildOk = $Manifest.Contains("$BuildHash  build/BOOTX64.EFI")
+                $ManifestUsbOk = $Manifest.Contains("$UsbHash  boot_usb/EFI/BOOT/BOOTX64.EFI")
+                $ToolchainText = Get-Content $ToolchainManifest -Raw
+
+                $OutputReport += "build_efi_sha256=$BuildHash"
+                $OutputReport += "build_efi_bytes=$BuildSize"
+                $OutputReport += "usb_efi_sha256=$UsbHash"
+                $OutputReport += "usb_efi_bytes=$UsbSize"
+                $OutputReport += "efi_copies_identical=$($BuildHash -eq $UsbHash)"
+                $OutputReport += "checksum_manifest_build_entry=$ManifestBuildOk"
+                $OutputReport += "checksum_manifest_usb_entry=$ManifestUsbOk"
+                $OutputReport += '--- TOOLCHAIN.txt ---'
+                $OutputReport += $ToolchainText
+
+                if (($BuildHash -eq $UsbHash) -and $ManifestBuildOk -and $ManifestUsbOk -and $BuildSize -gt 0) {
+                  $Verdict = 'PASS'
+                }
+                else {
+                  $Verdict = 'FAIL'
+                }
+
+                $OutputDir = Join-Path $Evidence 'outputs'
+                $BuildOutputDir = Join-Path $OutputDir 'build'
+                $UsbOutputDir = Join-Path $OutputDir 'boot_usb\EFI\BOOT'
+                New-Item -ItemType Directory -Force -Path $BuildOutputDir,$UsbOutputDir | Out-Null
+                Copy-Item -Force $BuildEfi (Join-Path $BuildOutputDir 'BOOTX64.EFI')
+                Copy-Item -Force $UsbEfi (Join-Path $UsbOutputDir 'BOOTX64.EFI')
+                Copy-Item -Force $ToolchainManifest (Join-Path $BuildOutputDir 'TOOLCHAIN.txt')
+                Copy-Item -Force $ChecksumManifest (Join-Path $BuildOutputDir 'SHA256SUMS.txt')
+              }
+            }
+          }
+          else {
+            $Verdict = 'NOT RUN'
+            $OutputReport += "build.ps1_exit_code=$ExitValue"
+          }
+
+          $AfterStatus = (& git status --short 2>&1 | Out-String)
+          $OutputReport += '--- git status after build (generated outputs are .gitignore entries) ---'
+          $OutputReport += $AfterStatus
+          $OutputReport | Set-Content -Encoding utf8 (Join-Path $Evidence 'output-verification.txt')
+          $Verdict | Set-Content $VerdictFile
+
+          $InstallStatus = 'NOT RUN'
+          $InstallStatusFile = Join-Path $Evidence 'llvm-install.status'
+          if (Test-Path $InstallStatusFile) { $InstallStatus = (Get-Content $InstallStatusFile -Raw).Trim() }
+
+          $Summary = @(
+            '# LARATIVA OS Windows build.ps1 acceptance'
+            ''
+            "- Source commit: c01c085f6235978881e2ca7330b131726c4cc5fa"
+            "- build.ps1 verdict: $Verdict (process exit: $ExitValue)"
+            "- LLVM setup: $InstallStatus"
+            '- Command: powershell.exe -ExecutionPolicy Bypass -File .\build.ps1'
+            '- Runtime QEMU/OVMF: NOT PART OF THIS BUILD-ONLY GATE'
+            ''
+            'See output-verification.txt and outputs/ for SHA-256, byte lengths, TOOLCHAIN.txt, and SHA256SUMS.txt.'
+          ) -join [Environment]::NewLine
+          $Summary | Set-Content -Encoding utf8 (Join-Path $Evidence 'summary.md')
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value $Summary -Encoding utf8
+          Write-Host "Windows build verdict: $Verdict"
+
+      - name: Create checksummed evidence ZIP
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Root = $env:GITHUB_WORKSPACE
+          $Evidence = Join-Path $Root 'windows-build-evidence'
+          if (-not (Test-Path $Evidence)) {
+            New-Item -ItemType Directory -Force -Path $Evidence | Out-Null
+            'NOT VERIFIED' | Set-Content (Join-Path $Evidence 'evidence-status.txt')
+          }
+
+          $HashManifest = Join-Path $Evidence 'EVIDENCE_SHA256SUMS.txt'
+          $Files = Get-ChildItem -Path $Evidence -Recurse -File |
+            Where-Object { $_.FullName -ne $HashManifest }
+          $HashLines = foreach ($File in $Files) {
+            $Relative = $File.FullName.Substring($Evidence.Length).TrimStart('\','/')
+            $Hash = (Get-FileHash -Algorithm SHA256 $File.FullName).Hash.ToLowerInvariant()
+            "$Hash  $Relative"
+          }
+          $HashLines | Set-Content -Encoding utf8 $HashManifest
+
+          $Zip = Join-Path $Root 'larativa-os-windows-build-evidence.zip'
+          $Sidecar = "$Zip.sha256"
+          if (Test-Path $Zip) { Remove-Item -Force $Zip }
+          Compress-Archive -Path (Join-Path $Evidence '*') -DestinationPath $Zip -CompressionLevel Optimal -Force
+          $ZipHash = (Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLowerInvariant()
+          "$ZipHash  larativa-os-windows-build-evidence.zip" | Set-Content -Encoding ascii $Sidecar
+          "evidence_zip_sha256=$ZipHash"
+          "evidence_zip_bytes=$((Get-Item $Zip).Length)"
+
+      - name: Upload Windows build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-os-windows-build-evidence
+          if-no-files-found: warn
+          path: |
+            windows-build-evidence/**
+            larativa-os-windows-build-evidence.zip
+            larativa-os-windows-build-evidence.zip.sha256
+
+      - name: Enforce final build verdict
+        if: always()
+        run: |
+          $VerdictFile = Join-Path $env:GITHUB_WORKSPACE 'windows-build-evidence\build.verdict'
+          $Verdict = if (Test-Path $VerdictFile) { (Get-Content $VerdictFile -Raw).Trim() } else { 'NOT RUN' }
+          Write-Host "Final Windows build verdict: $Verdict"
+          if ($Verdict -ne 'PASS') {
+            Write-Error "Windows build acceptance did not PASS. Verdict: $Verdict"
+            exit 1
+          }

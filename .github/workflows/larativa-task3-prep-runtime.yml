@@ -1,0 +1,336 @@
+name: LARATIVA OS Task 3 Prep QEMU Runtime Gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  task3-prep-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout exact source commit with full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+          ref: c01c085f6235978881e2ca7330b131726c4cc5fa
+
+      - name: Initialize evidence directory and NOT RUN verdicts
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$RUNNER_TEMP/task3-prep-evidence"
+          mkdir -p "$OUT"
+          printf 'NOT RUN\n' > "$OUT/stress.verdict"
+          printf 'NOT RUN\n' > "$OUT/larafs.verdict"
+          printf 'NOT RUN\n' > "$OUT/default.verdict"
+          printf 'N/A\n' > "$OUT/stress.exit-code"
+          printf 'N/A\n' > "$OUT/larafs.exit-code"
+          printf 'N/A\n' > "$OUT/default.exit-code"
+          printf 'NOT RUN\n' > "$OUT/efi-hash-verification.status"
+          printf 'NOT RUN\n' > "$OUT/qemu-accelerator.txt"
+          echo "evidence_dir=$OUT"
+          test "$(git rev-parse HEAD)" = "c01c085f6235978881e2ca7330b131726c4cc5fa"
+
+      - name: Verify package archive and all three exact EFI hashes before QEMU
+        shell: bash
+        env:
+          EXPECTED_SOURCE_COMMIT: c01c085f6235978881e2ca7330b131726c4cc5fa
+          EXPECTED_BACKUP_HEAD: 260ed44241ff572af9c41258c86c82d9729fd7fd
+          EXPECTED_ARCHIVE_SHA256: 9c8b356e35d2fa2001dee843473d51d784e574fcad1c5e99997ec5026f3d3766
+          EXPECTED_DEFAULT_SHA256: 33230e2d1a533dc0f046b5472c73082ff6e49a1af1900fd771dff53b656117e5
+          EXPECTED_LARAFS_SHA256: 246cdf3dfc79a88498e62d7657ef127407dce74e845720dd6c197d658b199196
+          EXPECTED_STRESS_SHA256: 2cced21a178891df29dce924762c91b0b3d1057163d8144d02045ff039fdc2bc
+        run: |
+          set -Eeuo pipefail
+          OUT="$RUNNER_TEMP/task3-prep-evidence"
+          exec > >(tee -a "$OUT/verification.log") 2>&1
+          cd "$GITHUB_WORKSPACE"
+
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT"
+          BACKUP_BRANCH="backup/archive-upload-dd24266"
+          git fetch origin "refs/heads/$BACKUP_BRANCH:refs/remotes/origin/$BACKUP_BRANCH"
+          BACKUP_HEAD="$(git rev-parse "refs/remotes/origin/$BACKUP_BRANCH")"
+          echo "backup_branch_head=$BACKUP_HEAD"
+          if [[ "$BACKUP_HEAD" != "$EXPECTED_BACKUP_HEAD" ]]; then
+            echo "FAIL: package backup branch does not point to the verified archive-upload commit."
+            exit 20
+          fi
+
+          ARCHIVE_REPO_PATH="LARATIVA_OS_TASK3_PREP_CLAUDE_REVIEW (3).zip"
+          ARCHIVE="$OUT/LARATIVA_OS_TASK3_PREP_CLAUDE_REVIEW.zip"
+          git show "refs/remotes/origin/$BACKUP_BRANCH:$ARCHIVE_REPO_PATH" > "$ARCHIVE"
+          ACTUAL_ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          echo "outer_archive_sha256=$ACTUAL_ARCHIVE_SHA"
+          if [[ "$ACTUAL_ARCHIVE_SHA" != "$EXPECTED_ARCHIVE_SHA256" ]]; then
+            echo "FAIL: source package archive SHA-256 mismatch."
+            exit 21
+          fi
+
+          EXTRACT="$OUT/extracted"
+          rm -rf "$EXTRACT"
+          mkdir -p "$EXTRACT"
+          unzip -q "$ARCHIVE" -d "$EXTRACT"
+          PACKAGE_ROOT="$EXTRACT/LARATIVA_OS_TASK3_PREP_CLAUDE_REVIEW"
+          PACKAGE_MANIFEST="$PACKAGE_ROOT/01_SOURCE_AND_GIT/LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt"
+          PACKAGE_SHA_MANIFEST="$PACKAGE_ROOT/PACKAGE_SHA256_MANIFEST.txt"
+          EFI_DIR="$PACKAGE_ROOT/02_EFI"
+          EFI_MANIFEST="$EFI_DIR/EFI_SHA256SUMS.txt"
+
+          test -s "$PACKAGE_MANIFEST"
+          test -s "$PACKAGE_SHA_MANIFEST"
+          test -s "$EFI_MANIFEST"
+          grep -Fx "commit=$EXPECTED_SOURCE_COMMIT" "$PACKAGE_MANIFEST"
+          grep -Fx "efi_default_sha256=$EXPECTED_DEFAULT_SHA256" "$PACKAGE_MANIFEST"
+          grep -Fx "efi_larafs_elf_vfs_sha256=$EXPECTED_LARAFS_SHA256" "$PACKAGE_MANIFEST"
+          grep -Fx "efi_elf_reaper_stress_sha256=$EXPECTED_STRESS_SHA256" "$PACKAGE_MANIFEST"
+
+          (
+            cd "$PACKAGE_ROOT"
+            sha256sum --check PACKAGE_SHA256_MANIFEST.txt
+          )
+          (
+            cd "$EFI_DIR"
+            sha256sum --check EFI_SHA256SUMS.txt
+          )
+
+          test -s "$EFI_DIR/BOOTX64_DEFAULT.EFI"
+          test -s "$EFI_DIR/BOOTX64_LARAFS_ELF_VFS.EFI"
+          test -s "$EFI_DIR/BOOTX64_ELF_REAPER_STRESS.EFI"
+          mkdir -p "$OUT/efi"
+          cp "$EFI_DIR/BOOTX64_DEFAULT.EFI" "$OUT/efi/"
+          cp "$EFI_DIR/BOOTX64_LARAFS_ELF_VFS.EFI" "$OUT/efi/"
+          cp "$EFI_DIR/BOOTX64_ELF_REAPER_STRESS.EFI" "$OUT/efi/"
+
+          echo "EFI_SHA256SUMS.txt:"
+          cat "$EFI_MANIFEST"
+          echo "PASS: archive, package manifest, package file checksums and all three EFI hashes match."
+          printf 'PASS\n' > "$OUT/efi-hash-verification.status"
+          echo "TASK3_EFI_DIR=$OUT/efi" >> "$GITHUB_ENV"
+
+      - name: Install QEMU and OVMF, detect KVM and select runtime accelerator
+        if: success()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$RUNNER_TEMP/task3-prep-evidence"
+          exec > >(tee -a "$OUT/qemu-setup.log") 2>&1
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf
+          QEMU_REAL="$(command -v qemu-system-x86_64)"
+          test -n "$QEMU_REAL"
+          OVMF_CODE="$(find /usr/share/OVMF /usr/share/edk2 -type f \( -name 'OVMF_CODE.fd' -o -name 'OVMF_CODE_4M.fd' \) -print -quit 2>/dev/null || true)"
+          OVMF_VARS="$(find /usr/share/OVMF /usr/share/edk2 -type f \( -name 'OVMF_VARS.fd' -o -name 'OVMF_VARS_4M.fd' \) -print -quit 2>/dev/null || true)"
+          test -n "$OVMF_CODE"
+          test -n "$OVMF_VARS"
+          echo "qemu_binary=$QEMU_REAL"
+          "$QEMU_REAL" --version | head -1
+          echo "ovmf_code=$OVMF_CODE"
+          echo "ovmf_vars=$OVMF_VARS"
+
+          ACCELERATOR="tcg"
+          KVM_STATUS="unavailable"
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]] && "$QEMU_REAL" -accel help 2>&1 | grep -qi 'kvm'; then
+            set +e
+            timeout --signal=TERM --kill-after=1s 3s "$QEMU_REAL" \
+              -machine q35,accel=kvm -cpu max -m 64 -nodefaults \
+              -display none -serial none -monitor none -S \
+              > "$OUT/kvm-probe.log" 2>&1
+            KVM_PROBE_EXIT=$?
+            set -e
+            if [[ "$KVM_PROBE_EXIT" -eq 124 ]] && ! grep -Eiq 'failed to initialize kvm|permission denied|could not access KVM|KVM is not available' "$OUT/kvm-probe.log"; then
+              ACCELERATOR="kvm"
+              KVM_STATUS="available-and-probed"
+            else
+              KVM_STATUS="device-present-but-probe-failed"
+            fi
+          fi
+
+          echo "host_kvm_status=$KVM_STATUS"
+          echo "selected_qemu_accelerator=$ACCELERATOR"
+          {
+            echo "host_kvm_status=$KVM_STATUS"
+            echo "selected_qemu_accelerator=$ACCELERATOR"
+            echo "qemu_binary=$QEMU_REAL"
+            echo "ovmf_code=$OVMF_CODE"
+            echo "ovmf_vars=$OVMF_VARS"
+          } > "$OUT/qemu-accelerator.txt"
+          echo "LARATIVA_QEMU_REAL=$QEMU_REAL" >> "$GITHUB_ENV"
+          echo "LARATIVA_QEMU_ACCELERATOR=$ACCELERATOR" >> "$GITHUB_ENV"
+          echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+          echo "OVMF_VARS=$OVMF_VARS" >> "$GITHUB_ENV"
+
+      - name: Run official ELF Reaper stress, official LaraFS two-boot and default EFI boot gates
+        if: success()
+        shell: bash
+        run: |
+          set -uo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          OUT="$RUNNER_TEMP/task3-prep-evidence"
+          QEMU_WRAPPER="$RUNNER_TEMP/qemu-selected-accelerator"
+          QEMU_COMMAND_LOG="$OUT/qemu-command-and-exit-codes.log"
+
+          cat > "$QEMU_WRAPPER" <<'WRAPPER'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          args=()
+          for arg in "$@"; do
+            arg="$(printf '%s' "$arg" | sed "s/accel=tcg/accel=$LARATIVA_QEMU_ACCELERATOR/g")"
+            args+=("$arg")
+          done
+          {
+            printf 'accelerator=%s command=' "$LARATIVA_QEMU_ACCELERATOR"
+            printf '%q ' "$LARATIVA_QEMU_REAL" "${args[@]}"
+            printf '\n'
+          } >> "$LARATIVA_QEMU_COMMAND_LOG"
+          "$LARATIVA_QEMU_REAL" "${args[@]}" &
+          child=$!
+          on_signal() {
+            signal="$1"
+            kill -"$signal" "$child" 2>/dev/null || true
+            wait "$child"
+            child_status=$?
+            printf 'qemu_child_exit_code=%s signal=%s\n' "$child_status" "$signal" >> "$LARATIVA_QEMU_COMMAND_LOG"
+            exit 143
+          }
+          trap 'on_signal TERM' TERM
+          trap 'on_signal INT' INT
+          wait "$child"
+          child_status=$?
+          trap - TERM INT
+          printf 'qemu_child_exit_code=%s\n' "$child_status" >> "$LARATIVA_QEMU_COMMAND_LOG"
+          exit "$child_status"
+          WRAPPER
+          chmod +x "$QEMU_WRAPPER"
+          export LARATIVA_QEMU_REAL LARATIVA_QEMU_ACCELERATOR
+          export LARATIVA_QEMU_COMMAND_LOG
+          export OVMF_CODE OVMF_VARS
+          echo "Selected QEMU accelerator: $LARATIVA_QEMU_ACCELERATOR"
+          echo "QEMU wrapper: $QEMU_WRAPPER"
+
+          # LaraFS runs first because its official runner requires a clean Git tree.
+          set +e
+          LARAFS_ELF_REBOOT_EFI="$TASK3_EFI_DIR/BOOTX64_LARAFS_ELF_VFS.EFI" \
+            QEMU="$QEMU_WRAPPER" bash "$ROOT/tools/run_larafs_elf_reboot_qemu.sh" \
+            > "$OUT/larafs-runner.log" 2>&1
+          LARAFS_EXIT=$?
+          set -e
+          printf '%s\n' "$LARAFS_EXIT" > "$OUT/larafs.exit-code"
+          if [[ "$LARAFS_EXIT" -eq 0 ]]; then
+            printf 'PASS\n' > "$OUT/larafs.verdict"
+          else
+            printf 'FAIL\n' > "$OUT/larafs.verdict"
+          fi
+          echo "LaraFS runner exit code: $LARAFS_EXIT"
+
+          set +e
+          ELF_REAPER_EFI="$TASK3_EFI_DIR/BOOTX64_ELF_REAPER_STRESS.EFI" \
+            QEMU="$QEMU_WRAPPER" bash "$ROOT/tools/run_elf_reaper_stress_qemu.sh" \
+            > "$OUT/stress-runner.log" 2>&1
+          STRESS_EXIT=$?
+          set -e
+          printf '%s\n' "$STRESS_EXIT" > "$OUT/stress.exit-code"
+          if [[ "$STRESS_EXIT" -eq 0 ]]; then
+            printf 'PASS\n' > "$OUT/stress.verdict"
+          else
+            printf 'FAIL\n' > "$OUT/stress.verdict"
+          fi
+          echo "ELF Reaper stress runner exit code: $STRESS_EXIT"
+
+          DEFAULT_OUT="$ROOT/build/qemu_default_boot"
+          DEFAULT_BOOT="$DEFAULT_OUT/boot"
+          mkdir -p "$DEFAULT_BOOT/EFI/BOOT"
+          cp "$TASK3_EFI_DIR/BOOTX64_DEFAULT.EFI" "$DEFAULT_BOOT/EFI/BOOT/BOOTX64.EFI"
+          cp "$OVMF_VARS" "$DEFAULT_OUT/OVMF_VARS.fd"
+          DEFAULT_SERIAL="$DEFAULT_OUT/serial.log"
+          DEFAULT_QEMU_LOG="$DEFAULT_OUT/qemu.log"
+          rm -f "$DEFAULT_SERIAL" "$DEFAULT_QEMU_LOG"
+
+          set +e
+          timeout --signal=TERM --kill-after=4s 75s "$QEMU_WRAPPER" \
+            -machine q35,accel=tcg -cpu max -smp 1 -m 2048 \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file="$DEFAULT_OUT/OVMF_VARS.fd" \
+            -drive if=none,id=esp,format=raw,file="fat:rw:$DEFAULT_BOOT" \
+            -device qemu-xhci,id=xhci -device usb-storage,drive=esp,bootindex=1 \
+            -display none -serial "file:$DEFAULT_SERIAL" -monitor none \
+            -no-reboot -no-shutdown -net none \
+            > "$DEFAULT_QEMU_LOG" 2>&1
+          DEFAULT_TIMEOUT_EXIT=$?
+          set -e
+          printf '%s\n' "$DEFAULT_TIMEOUT_EXIT" > "$OUT/default.exit-code"
+          echo "Default EFI QEMU timeout exit code: $DEFAULT_TIMEOUT_EXIT"
+
+          DEFAULT_READY=0
+          DEFAULT_MEMORY_PASS=0
+          if grep -Fq '[READY] APIC + periodic timer + round-robin scheduler + per-task IPC prepared.' "$DEFAULT_SERIAL" 2>/dev/null; then
+            DEFAULT_READY=1
+          fi
+          if grep -Fq '[PASS] Memory subsystem self-tests completed.' "$DEFAULT_SERIAL" 2>/dev/null; then
+            DEFAULT_MEMORY_PASS=1
+          fi
+          if [[ "$DEFAULT_TIMEOUT_EXIT" -eq 124 && "$DEFAULT_READY" -eq 1 && "$DEFAULT_MEMORY_PASS" -eq 1 ]] \
+            && ! grep -Eiq '\[FATAL\]|\[PANIC\]|double fault|triple fault|\[SCHED-FAULT\]|\[PROC-FAULT\]' "$DEFAULT_SERIAL"; then
+            printf 'PASS\n' > "$OUT/default.verdict"
+          else
+            printf 'FAIL\n' > "$OUT/default.verdict"
+            echo "Default EFI required serial markers or expected QEMU timeout were not observed."
+            tail -200 "$DEFAULT_SERIAL" 2>/dev/null || true
+            cat "$DEFAULT_QEMU_LOG" 2>/dev/null || true
+          fi
+
+          if [[ "$(cat "$OUT/stress.verdict")" != "PASS" || "$(cat "$OUT/larafs.verdict")" != "PASS" || "$(cat "$OUT/default.verdict")" != "PASS" ]]; then
+            exit 1
+          fi
+
+      - name: Finalize Task 3 Prep verdict summary
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          OUT="$RUNNER_TEMP/task3-prep-evidence"
+          mkdir -p "$GITHUB_WORKSPACE/build/task3-prep-evidence"
+          STRESS_VERDICT="$(cat "$OUT/stress.verdict" 2>/dev/null || echo 'NOT RUN')"
+          LARAFS_VERDICT="$(cat "$OUT/larafs.verdict" 2>/dev/null || echo 'NOT RUN')"
+          DEFAULT_VERDICT="$(cat "$OUT/default.verdict" 2>/dev/null || echo 'NOT RUN')"
+          EFI_STATUS="$(cat "$OUT/efi-hash-verification.status" 2>/dev/null || echo 'NOT RUN')"
+          QEMU_INFO="NOT RUN"
+          if [[ -f "$OUT/qemu-accelerator.txt" ]]; then QEMU_INFO="$(tr '\n' ';' < "$OUT/qemu-accelerator.txt")"; fi
+          {
+            echo "# LARATIVA OS Task 3 Prep QEMU Runtime Gate"
+            echo
+            echo "- Source commit: c01c085f6235978881e2ca7330b131726c4cc5fa"
+            echo "- EFI manifest verification: $EFI_STATUS"
+            echo "- QEMU accelerator: $QEMU_INFO"
+            echo "- ELF Reaper stress: $STRESS_VERDICT (runner exit $(cat "$OUT/stress.exit-code" 2>/dev/null || echo N/A))"
+            echo "- LaraFS two-boot: $LARAFS_VERDICT (runner exit $(cat "$OUT/larafs.exit-code" 2>/dev/null || echo N/A))"
+            echo "- Default EFI boot: $DEFAULT_VERDICT (timeout exit $(cat "$OUT/default.exit-code" 2>/dev/null || echo N/A))"
+            echo "- Windows build.ps1: NOT RUN"
+            echo
+            echo "## LaraFS disk hashes"
+            if [[ -f "$GITHUB_WORKSPACE/build/qemu_larafs_elf_reboot/RUN_IDENTITY.txt" ]]; then
+              grep -E '^disk_sha256_(before_boot1|after_boot1_before_boot2|after_boot2)=' \
+                "$GITHUB_WORKSPACE/build/qemu_larafs_elf_reboot/RUN_IDENTITY.txt" || true
+            else
+              echo "NOT RUN: no LaraFS RUN_IDENTITY.txt was produced."
+            fi
+          } > "$OUT/summary.md"
+
+          cp -a "$OUT/." "$GITHUB_WORKSPACE/build/task3-prep-evidence/"
+          cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "Task 3 Prep evidence staged for artifact upload."
+
+      - name: Upload Task 3 Prep serial logs, exit codes and summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-os-task3-prep-qemu-runtime-evidence
+          if-no-files-found: warn
+          path: |
+            build/task3-prep-evidence/**
+            build/qemu_larafs_elf_reboot/**
+            build/qemu_elf_reaper_stress/**
+            build/qemu_default_boot/**

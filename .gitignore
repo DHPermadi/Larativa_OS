@@ -19,3 +19,6 @@ LARATIVA_OS_M8_4_BOOTX64.EFI
 
 # Generated analyzer reports
 build/ANALYZER_M9_M14.txt
+
+# Locally exported release packages and ZIP checksum sidecars
+/release_packages/

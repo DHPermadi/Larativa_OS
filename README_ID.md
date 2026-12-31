@@ -1,8 +1,8 @@
-# LARATIVA OS — Prototype 0.10.5 (LaraFS/VFS ELF Execution)
+# LARATIVA OS — Prototype 0.10.6 (Task 2 Gate and Release Tooling)
 
-Rilis 0.10.5 melanjutkan Task 2: kernel memuat ELF64 static PIC dari file VFS yang tersimpan di LaraFS. File harus berupa regular file dengan ukuran 1 byte–1 MiB; seluruh isi dibaca ke buffer kernel sebelum parser dijalankan. Pembacaan pendek/gagal, inode atau ukuran yang berubah, dan semua input tidak valid ditolak. Buffer sementara dilepas melalui satu jalur cleanup setelah proses mengambil alih salinan segmen.
+Rilis 0.10.6 adalah pemeliharaan tooling untuk Task 2 yang diperkenalkan pada 0.10.5. Kernel tetap memuat ELF64 static PIC dari file VFS di LaraFS dengan batas file 1 MiB, pembacaan penuh sebelum parsing, validasi inode/ukuran, dan cleanup buffer sementara. Perubahan 0.10.6 tidak menambahkan fitur kernel atau memulai Task 3.
 
-**Status Task 2:** clean build, host regression suite, 12 kontrak loader/persistensi, 48/48 source-list parity Linux/Windows, dan checker runtime-gate lulus. Gate QEMU+OVMF dua boot **belum dijalankan di workspace ini** karena QEMU/OVMF tidak tersedia. Jadi persistensi disk nyata antar-boot dan eksekusi ELF dari LaraFS belum diklaim PASS. Runner `tools/run_larafs_elf_reboot_qemu.sh` dan workflow CI telah disiapkan untuk menguji hal tersebut pada disk virtual disposable.
+**Status Task 2:** pengguna melaporkan hasil Claude PASS pada gate QEMU dua boot dengan EFI paket persis SHA-256 `246cdf3dfc79a88498e62d7657ef127407dce74e845720dd6c197d658b199196`. Boot pertama mempersistenkan fixture dan boot kedua memuatnya melalui VFS hingga ring-3 PASS. Itu adalah bukti eksternal yang diberikan pengguna, bukan hasil yang direproduksi oleh workspace ini. Commit tooling 0.10.6 menambahkan opsi EFI pra-bangun, tiga hash snapshot disk, dan sidecar SHA-256 ZIP; QEMU/OVMF tidak tersedia di workspace ini sehingga runtime 0.10.6 sendiri berstatus NOT RUN.
 
 Task 1 sebelumnya dilaporkan oleh pengguna lulus tiga boot QEMU berturut-turut pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`; bundle repo yang digunakan untuk pengembangan 0.10.5 diverifikasi memiliki HEAD yang sama. Laporan tersebut adalah bukti eksternal yang diberikan pengguna, bukan hasil re-run pada workspace ini.
 
@@ -12,7 +12,7 @@ Task 1 sebelumnya dilaporkan oleh pengguna lulus tiga boot QEMU berturut-turut p
 - **Temporary buffer cleanup:** halaman sementara dilepas pada semua jalur setelah percobaan spawn; kegagalan free menghasilkan marker fault eksplisit.
 - **Negative host tests:** missing, truncated, oversized, non-ELF, directory, I/O error, inode replacement, allocation failure, dan invalid path.
 - **Two-boot persistence gate:** boot pertama menulis, flush, dan readback fixture ke extent LaraFS yang sebelumnya kosong; boot kedua menggunakan disk yang sama, memuat file melalui VFS, lalu menuntut marker eksekusi ring-3.
-- **Runtime status:** Task 2 source/host/static PASS; QEMU two-boot runtime pending. Jangan menyamakan build/host/static PASS dengan runtime PASS.
+- **Runtime status saat paket 0.10.5 dibuat:** QEMU two-boot gate belum tersedia di workspace. Pengguna kemudian melaporkan Claude PASS pada EFI paket persis; lihat status Task 2 di bagian atas, yang mencatatnya sebagai bukti eksternal.
 
 ---
 
@@ -113,4 +113,25 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Riwayat
 
-Riwayat milestone 0.8.5 sampai 0.10.5 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_5.md`](docs/RELEASE_0_10_5.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+Riwayat milestone 0.8.5 sampai 0.10.6 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_5.md`](docs/RELEASE_0_10_5.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+
+
+## Uji dua boot dengan EFI paket persis dan checksum ZIP (0.10.6)
+
+Untuk menguji EFI yang sudah dibangun/diekspor tanpa membangun ulang:
+
+```bash
+LARAFS_ELF_REBOOT_EFI=/path/to/BOOTX64_LARAFS_ELF_VFS.EFI \
+  bash tools/run_larafs_elf_reboot_qemu.sh
+```
+
+Nama `ELF_REAPER_EFI` juga diterima sebagai alias kompatibilitas. Saat variabel EFI diisi, runner menyalin image persis itu ke media boot; runner hanya membuat fixture data untuk disk dan tidak menjalankan `build.sh`. Output serta `build/qemu_larafs_elf_reboot/` menyimpan SHA-256 disk sebelum boot pertama, di antara boot, dan setelah boot kedua. Gate menuntut hash setelah boot 1 dan boot 2 sama serta isi disk tidak berubah di luar extent fixture.
+
+Buat file checksum untuk satu atau beberapa ZIP ekspor:
+
+```bash
+bash tools/write_zip_sha256.sh dist/*.zip
+(cd dist && sha256sum -c NAMA_PACKAGE.zip.sha256)
+```
+
+`tools/package_release_0_10_6.sh [direktori-ekspor]` membuat source ZIP dan Git bundle, lalu menulis sidecar `.sha256` untuk setiap ZIP yang ada pada direktori ekspor. Gunakan hanya image disk virtual disposable untuk gate persistence; LaraFS v1 belum menyediakan journal/COW atau pemulihan power-loss.

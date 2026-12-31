@@ -1,3 +1,11 @@
+## Prototype 0.10.6 — Exact EFI replay and package integrity
+
+- `tools/run_larafs_elf_reboot_qemu.sh` now accepts an exact prebuilt EFI via `LARAFS_ELF_REBOOT_EFI`; `ELF_REAPER_EFI` is also accepted as a compatibility alias. When set, the runner generates only the fixture required for the disposable disk and does not invoke `build.sh` or replace the supplied EFI.
+- The two-boot runner snapshots the disposable NVMe image before boot 1, between boots, and after boot 2. It prints and writes all three SHA-256 values, then requires the post-boot-1 and post-boot-2 disk bytes and hashes to match.
+- Added a reusable ZIP SHA-256 sidecar helper. The release packager creates a `.sha256` file for every ZIP in its output directory, and the helper supports any number of ZIP paths.
+- Added host regressions for disk snapshot verification, exact-EFI gate contracts, ZIP sidecar generation/checking, and invalid archive rejection.
+- QEMU/OVMF was not run in this workspace; this change does not claim a new runtime PASS. The prior user-relayed Claude report for the 0.10.5 exact-EFI two-boot test remains external evidence.
+
 ## Prototype 0.10.5 — LaraFS/VFS ELF execution (Task 2)
 
 - Added a VFS ELF entry point with a strict 1 MiB maximum file size and regular-file/path validation.

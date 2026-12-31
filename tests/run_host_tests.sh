@@ -84,3 +84,8 @@ clang -std=c11 -Wall -Wextra -Werror \
 "$TMP/test_elf64_reaper_image"
 python3 "$ROOT/tools/check_elf64_spawn_lifecycle.py"
 python3 "$ROOT/tools/check_reaper_baseline.py"
+
+python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
+python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"
+
+bash "$ROOT/tests/test_write_zip_sha256.sh"

@@ -1,0 +1,207 @@
+name: LARATIVA OS M7-M8.5 Desktop Runtime Acceptance
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/larativa-m7-m8-5-desktop-runtime.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-runtime:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact accepted source baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 229d924e8f8e4789aed41277beb554272597240d
+          fetch-depth: 0
+
+      - name: Initialize desktop evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/m7-m8-5-desktop-evidence/screenshots
+          EVIDENCE="$GITHUB_WORKSPACE/build/m7-m8-5-desktop-evidence"
+          printf 'NOT RUN\n' > "$EVIDENCE/desktop-runtime-verdict.txt"
+          printf 'source_commit=229d924e8f8e4789aed41277beb554272597240d\n' > "$EVIDENCE/source-identity.txt"
+          git rev-parse HEAD >> "$EVIDENCE/source-identity.txt"
+          git status --short > "$EVIDENCE/git-status-before.txt"
+          test -z "$(git status --porcelain)"
+
+      - name: Install pinned upstream LLVM, QEMU, OVMF and screenshot support
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_VERSION=17.0.6
+          LLVM_ARCHIVE="clang+llvm-${LLVM_VERSION}-x86_64-linux-gnu-ubuntu-22.04.tar.xz"
+          LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/${LLVM_ARCHIVE}"
+          LLVM_SHA256=884ee67d647d77e58740c1e645649e29ae9e8a6fe87c1376be0f3a30f3cc9ab3
+          LLVM_ROOT="$RUNNER_TEMP/llvm-${LLVM_VERSION}-upstream"
+          EVIDENCE="$GITHUB_WORKSPACE/build/m7-m8-5-desktop-evidence"
+
+          curl --fail --location --retry 3 --retry-delay 2 "$LLVM_URL" --output "$RUNNER_TEMP/$LLVM_ARCHIVE"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/$LLVM_ARCHIVE" | sha256sum --check --strict
+          mkdir -p "$LLVM_ROOT"
+          tar -xJf "$RUNNER_TEMP/$LLVM_ARCHIVE" --strip-components=1 -C "$LLVM_ROOT"
+          test -x "$LLVM_ROOT/bin/clang"
+          test -x "$LLVM_ROOT/bin/lld-link"
+          sudo ln -sf "$LLVM_ROOT/bin/clang" /usr/local/bin/clang
+          sudo ln -sf "$LLVM_ROOT/bin/lld-link" /usr/local/bin/lld-link
+
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf python3 python3-pil
+          if [[ -f /usr/share/OVMF/OVMF_CODE.fd && -f /usr/share/OVMF/OVMF_VARS.fd ]]; then
+            OVMF_CODE=/usr/share/OVMF/OVMF_CODE.fd
+            OVMF_VARS=/usr/share/OVMF/OVMF_VARS.fd
+          elif [[ -f /usr/share/OVMF/OVMF_CODE_4M.fd && -f /usr/share/OVMF/OVMF_VARS_4M.fd ]]; then
+            OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd
+            OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
+          else
+            echo 'No matching OVMF_CODE/OVMF_VARS pair found.' >&2
+            exit 1
+          fi
+
+          {
+            echo "llvm_archive=$LLVM_ARCHIVE"
+            echo "llvm_archive_sha256=$LLVM_SHA256"
+            clang --version | head -1
+            lld-link --version | head -1
+            qemu-system-x86_64 --version | head -1
+            dpkg-query -W -f='ovmf_package_version=${Version}\n' ovmf
+            python3 --version
+            echo "ovmf_code=$OVMF_CODE"
+            echo "ovmf_code_sha256=$(sha256sum "$OVMF_CODE" | awk '{print $1}')"
+            echo "ovmf_vars=$OVMF_VARS"
+            echo "ovmf_vars_sha256=$(sha256sum "$OVMF_VARS" | awk '{print $1}')"
+          } | tee "$EVIDENCE/tool-versions-and-firmware.txt"
+          cp "$RUNNER_TEMP/$LLVM_ARCHIVE" "$EVIDENCE/llvm-release-archive.tar.xz"
+          echo "$OVMF_CODE" > "$RUNNER_TEMP/ovmf-code-path.txt"
+          echo "$OVMF_VARS" > "$RUNNER_TEMP/ovmf-vars-path.txt"
+
+      - name: Build default desktop EFI and run existing M7-M8.5 checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          EVIDENCE="$ROOT/build/m7-m8-5-desktop-evidence"
+          mkdir -p "$ROOT/build"
+
+          bash build.sh 2>&1 | tee "$EVIDENCE/build.log"
+          python3 tools/check_m6_filesystem_services.py 2>&1 | tee "$EVIDENCE/m6-service-source-check.log"
+          python3 tools/check_m7_native_gui.py 2>&1 | tee "$EVIDENCE/m7-native-gui-source-check.log"
+          python3 tools/check_m8_5_polish.py 2>&1 | tee "$EVIDENCE/m8-5-desktop-status-source-check.log"
+
+          clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/include" \
+            tests/test_input_host.c kernel/gui/input.c -o "$RUNNER_TEMP/test_input_host"
+          "$RUNNER_TEMP/test_input_host" 2>&1 | tee "$EVIDENCE/input-host-test.log"
+
+          clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/kernel/arch/x86_64" \
+            tests/test_graphics_host.c kernel/gui/graphics.c -o "$RUNNER_TEMP/test_graphics_host"
+          "$RUNNER_TEMP/test_graphics_host" 2>&1 | tee "$EVIDENCE/graphics-host-test.log"
+
+          bash tools/analyze_m7.sh 2>&1 | tee "$EVIDENCE/m7-clang-analyzer.log"
+
+          sha256sum build/BOOTX64.EFI | tee "$EVIDENCE/efi-sha256.txt"
+          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64.EFI"
+          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN.txt"
+          cp build/SHA256SUMS.txt "$EVIDENCE/BUILD_SHA256SUMS.txt"
+          {
+            echo 'boot_image=build/BOOTX64.EFI'
+            echo "efi_bytes=$(stat -c '%s' build/BOOTX64.EFI)"
+            echo 'build_mode=default build.sh; no Task 2/ELF/reaper test flags enabled'
+            echo 'runtime_devices=QEMU q35 + OVMF GOP + built-in PS/2 keyboard/mouse; no NVMe device attached'
+            echo 'storage_state_expectation=DEGRADED is expected without NVMe/LaraFS media; M6 docs state this is non-fatal'
+          } > "$EVIDENCE/build-identity.txt"
+
+      - name: Run focused QEMU OVMF desktop, PS2 input and service-state acceptance
+        id: desktop_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          EVIDENCE="$ROOT/build/m7-m8-5-desktop-evidence"
+          BOOT="$RUNNER_TEMP/larativa-desktop-boot"
+          mkdir -p "$BOOT/EFI/BOOT" "$EVIDENCE/screenshots"
+          cp "$ROOT/build/BOOTX64.EFI" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+          OVMF_CODE="$(cat "$RUNNER_TEMP/ovmf-code-path.txt")"
+          OVMF_VARS="$(cat "$RUNNER_TEMP/ovmf-vars-path.txt")"
+          export LARATIVA_QEMU_DESKTOP_EVIDENCE="$EVIDENCE"
+          export LARATIVA_QEMU_DESKTOP_BOOT="$BOOT"
+          export LARATIVA_QEMU_DESKTOP_OVMF_CODE="$OVMF_CODE"
+          export LARATIVA_QEMU_DESKTOP_OVMF_VARS="$OVMF_VARS"
+          python3 "$RUNNER_TEMP/larativa-desktop-runtime.py"
+
+      - name: Save desktop runtime verdict and package checksummed evidence
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          EVIDENCE="$GITHUB_WORKSPACE/build/m7-m8-5-desktop-evidence"
+          mkdir -p "$EVIDENCE"
+          if [[ ! -f "$EVIDENCE/desktop-runtime-verdict.txt" ]]; then
+            printf 'NOT RUN\n' > "$EVIDENCE/desktop-runtime-verdict.txt"
+          fi
+          if [[ ! -f "$EVIDENCE/evidence-summary.md" ]]; then
+            {
+              echo '# M7-M8.5 desktop runtime evidence'
+              echo
+              echo "- Source: 229d924e8f8e4789aed41277beb554272597240d"
+              echo "- Runtime verdict: $(cat "$EVIDENCE/desktop-runtime-verdict.txt")"
+              echo '- QEMU runtime is separate from physical-hardware acceptance.'
+            } > "$EVIDENCE/evidence-summary.md"
+          fi
+
+          python3 - "$EVIDENCE" "$GITHUB_WORKSPACE/larativa-m7-m8-5-desktop-runtime-evidence.zip" <<'PY'
+          import hashlib
+          import pathlib
+          import sys
+          import zipfile
+
+          root = pathlib.Path(sys.argv[1])
+          archive = pathlib.Path(sys.argv[2])
+          manifest = root / "EVIDENCE_SHA256SUMS.txt"
+          lines = []
+          for item in sorted(p for p in root.rglob("*") if p.is_file() and p != manifest):
+              digest = hashlib.sha256(item.read_bytes()).hexdigest()
+              lines.append(f"{digest}  {item.relative_to(root).as_posix()}")
+          manifest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for item in sorted(p for p in root.rglob("*") if p.is_file()):
+                  zf.write(item, item.relative_to(root.parent).as_posix())
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          archive.with_suffix(archive.suffix + ".sha256").write_text(
+              f"{digest}  {archive.name}\n", encoding="ascii"
+          )
+          print(f"evidence_zip={archive}")
+          print(f"evidence_zip_bytes={archive.stat().st_size}")
+          print(f"evidence_zip_sha256={digest}")
+          PY
+
+      - name: Upload M7-M8.5 desktop screenshots, logs and evidence ZIP
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-m7-m8-5-desktop-runtime-evidence
+          if-no-files-found: warn
+          path: |
+            build/m7-m8-5-desktop-evidence/**
+            larativa-m7-m8-5-desktop-runtime-evidence.zip
+            larativa-m7-m8-5-desktop-runtime-evidence.zip.sha256
+
+      - name: Enforce desktop runtime verdict
+        if: always()
+        shell: bash
+        run: |
+          EVIDENCE="$GITHUB_WORKSPACE/build/m7-m8-5-desktop-evidence"
+          VERDICT="$(cat "$EVIDENCE/desktop-runtime-verdict.txt" 2>/dev/null || echo 'NOT RUN')"
+          echo "M7-M8.5 desktop runtime verdict: $VERDICT"
+          if [[ "$VERDICT" != "PASS" ]]; then
+            echo "Desktop runtime gate did not PASS: $VERDICT" >&2
+            exit 1
+          fi

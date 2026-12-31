@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../kernel/process/elf64.h"
-#include "../kernel/process/elf_reaper_image.h"
+#include "elf_reaper_image.h"
 
 static int contains_bytes(const uint8_t *haystack, uint64_t haystack_size,
                          const char *needle, uint64_t needle_size) {

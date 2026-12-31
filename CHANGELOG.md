@@ -1,3 +1,9 @@
+## Task 3 preparation — packaging and fixture hygiene
+
+- Git bundle checksum sidecars are generated from the export directory using a relative bundle filename, so `sha256sum -c` continues to work after the package folder is moved.
+- The ELF reaper fixture generator writes its generated C/header only under `build/` by default and supports an explicit `--output-dir` for isolated host tests. Linux and Windows stress builds compile the generated source from `build/`; the generated C/header were removed from the tracked `kernel/process/` tree.
+- Added regression coverage for relocating a bundle directory and for default/temporary fixture output paths. This is Task 3 preparation only; no new kernel feature or Task 3 acceptance scope is claimed.
+
 ## Prototype 0.10.6 — Exact EFI replay and package integrity (review correction)
 
 - The LaraFS two-boot runner accepts an exact prebuilt EFI only through `LARAFS_ELF_REBOOT_EFI`; it deliberately ignores `ELF_REAPER_EFI`, which belongs to the separate reaper-stress runner.

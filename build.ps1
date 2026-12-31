@@ -15,7 +15,7 @@ if (-not $Clang -or -not $Linker) {
 $Common = @('--target=x86_64-pc-win32-coff', '-std=c11', '-O2', '-ffreestanding',
     '-fno-stack-protector', '-fno-builtin', '-fno-unwind-tables',
     '-fno-asynchronous-unwind-tables', '-mno-red-zone', '-mgeneral-regs-only',
-    '-Wall', '-Wextra', '-Werror', "-I$Root\kernel\include", "-I$Root\kernel\arch\x86_64", "-I$Root\kernel\process")
+    '-Wall', '-Wextra', '-Werror', "-I$Root\kernel\include", "-I$Root\kernel\arch\x86_64", "-I$Root\kernel\process", "-I$Build")
 $ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
 if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
 if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
@@ -104,9 +104,9 @@ if ($ElfLoaderSmoke -eq '1') {
     $Sources += 'build\elf_smoke_image.c'
 }
 if ($ProcessReaperElfStress -eq '1') {
-    & python (Join-Path $Root 'tools\generate_elf_reaper_image.py')
+    & python (Join-Path $Root 'tools\generate_elf_reaper_image.py') --output-dir $Build
     if ($LASTEXITCODE -ne 0) { throw 'ELF reaper image generation failed' }
-    $Sources += 'kernel\process\elf_reaper_image.c'
+    $Sources += 'build\elf_reaper_image.c'
 }
 $Objects = @()
 foreach ($Source in $Sources) {

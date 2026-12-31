@@ -55,8 +55,11 @@ print("PASS: Linux and Windows toolchain manifests identify project version 0.10
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
 assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"
-assert 'kernel/process/elf_reaper_image.c' in sh and 'kernel\\process\\elf_reaper_image.c' in ps, "both builds must include the generated ELF reaper fixture in stress mode"
-print("PASS: Linux and Windows builds expose first-process and ELF-reaper stress configurations")
+assert 'python3 "$ROOT/tools/generate_elf_reaper_image.py" --output-dir "$BUILD"' in sh and "--output-dir $Build" in ps, "both builds must generate the ELF reaper fixture below build/"
+assert 'SOURCES+=("$BUILD/elf_reaper_image.c")' in sh and "$Sources += 'build\\elf_reaper_image.c'" in ps, "both builds must compile the generated ELF reaper source from build/"
+assert '-I"$BUILD"' in sh and '"-I$Build"' in ps, "both builds must search build/ for generated fixture headers"
+assert 'kernel/process/elf_reaper_image.c' not in sh and 'kernel\\process\\elf_reaper_image.c' not in ps, "builds must not compile generated reaper source from kernel/"
+print("PASS: Linux and Windows builds expose first-process and ELF-reaper stress configurations using build/ fixtures")
 
 assert 'LARATIVA_LARAFS_ELF_REBOOT_TEST' in sh and 'LARATIVA_LARAFS_ELF_REBOOT_TEST' in ps, "both builds must expose the LaraFS/VFS ELF reboot test flag"
 assert 'larafs-elf-reboot-test:' in sh and 'larafs-elf-reboot-test:' in ps, "both toolchains must record the LaraFS/VFS ELF reboot test mode"

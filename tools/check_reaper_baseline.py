@@ -56,6 +56,12 @@ checks = {
         'if [[ -n "${ELF_REAPER_EFI:-}" ]]; then' in runner and 'Using supplied ELF reaper EFI candidate:' in runner,
     "runner rejects per-process ELF fixture failure marker": "ELF-REAPER-FAIL" in runner and "PROC-FAULT" in runner,
     "release gate performs three separate Task 1 QEMU stress runs": "for run in 1 2 3; do" in release_gate and release_gate.count("bash tools/run_elf_reaper_stress_qemu.sh") == 1,
+    "ELF reaper fixture generator defaults to build/ and supports isolated output directories":
+        'default=ROOT / "build"' in generator and '"--output-dir"' in generator
+        and 'output_c = args.output_dir / "elf_reaper_image.c"' in generator
+        and 'output_h = args.output_dir / "elf_reaper_image.h"' in generator
+        and 'kernel/process/elf_reaper_image.c' not in generator
+        and 'kernel/process/elf_reaper_image.h' not in generator,
     "ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits":
         all(token in generator for token in ("DATA_FIRST_DWORD_VA", "DATA_SECOND_DWORD_VA", "BSS_FIRST_QWORD_VA", "BSS_LAST_QWORD_VA", "emit_store_qword_imm32_rip", "SYS"))
         and "[ELF-REAPER-FAIL]" in host_test,

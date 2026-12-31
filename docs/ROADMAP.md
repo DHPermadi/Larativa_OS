@@ -24,7 +24,7 @@ A new QEMU gate creates a disposable LaraFS image with a zero-filled, preallocat
 
 ## 0.10.6 — exact EFI replay, disk hashes, ZIP checksums
 
-The LaraFS ELF two-boot runner accepts `LARAFS_ELF_REBOOT_EFI=/path/to/BOOTX64.EFI` (or the compatibility alias `ELF_REAPER_EFI`) to boot an already-built candidate without invoking the build script. It still generates the disk fixture from the checked-out source, records the EFI SHA-256, and captures disk-image snapshots before boot 1, between boot 1 and boot 2, and after boot 2. The verifier requires a zero fixture extent before boot 1, exact fixture persistence after boot 1, no writes outside that extent, and a byte-identical disk after boot 2.
+The LaraFS ELF two-boot runner accepts only `LARAFS_ELF_REBOOT_EFI=/path/to/BOOTX64.EFI` to boot an already-built candidate without invoking the build script. A stale `ELF_REAPER_EFI` value is deliberately ignored because it belongs to the separate process-reaper stress runner. It still generates the disk fixture from the checked-out source, records the EFI SHA-256, and captures disk-image snapshots before boot 1, between boot 1 and boot 2, and after boot 2. The verifier requires a zero fixture extent before boot 1, exact fixture persistence after boot 1, no writes outside that extent, and a byte-identical disk after boot 2.
 
 The release packager writes an adjacent `<package>.zip.sha256` sidecar for every ZIP in the export directory. Verify one with `sha256sum -c <package>.zip.sha256`, or generate sidecars for several ZIPs with `bash tools/write_zip_sha256.sh package-a.zip package-b.zip`.
 

@@ -6,11 +6,10 @@ BSS on both pages, BSS writability, and state preservation across a syscall
 yield before exiting. Failure emits one explicit serial marker.
 """
 from pathlib import Path
+import argparse
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT_C = ROOT / "kernel/process/elf_reaper_image.c"
-OUTPUT_H = ROOT / "kernel/process/elf_reaper_image.h"
 
 BASE = 0x1000
 DATA_FIRST_DWORD_VA = 0x3000
@@ -140,6 +139,24 @@ lines = ["#include <stdint.h>", '#include "elf_reaper_image.h"', "",
 for start in range(0, len(image), 16):
     lines.append("    " + ", ".join(f"0x{b:02X}u" for b in image[start:start + 16]) + ",")
 lines += ["};", "const uint64_t larativa_elf_reaper_image_size = sizeof(larativa_elf_reaper_image);", ""]
-OUTPUT_C.write_text("\n".join(lines), encoding="utf-8")
-OUTPUT_H.write_text("#ifndef LARATIVA_ELF_REAPER_IMAGE_H\n#define LARATIVA_ELF_REAPER_IMAGE_H\n#include <stdint.h>\nextern const uint8_t larativa_elf_reaper_image[];\nextern const uint64_t larativa_elf_reaper_image_size;\n#endif\n", encoding="utf-8")
-print(f"Generated {OUTPUT_C} ({len(image)} bytes; code={len(code)} bytes; RX + RW/BSS=2 pages)")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--output-dir", type=Path, default=ROOT / "build",
+    help="directory for generated C/header fixtures (default: repository build/)",
+)
+args = parser.parse_args()
+args.output_dir.mkdir(parents=True, exist_ok=True)
+output_c = args.output_dir / "elf_reaper_image.c"
+output_h = args.output_dir / "elf_reaper_image.h"
+
+output_c.write_text("\n".join(lines), encoding="utf-8")
+output_h.write_text(
+    "#ifndef LARATIVA_ELF_REAPER_IMAGE_H\n"
+    "#define LARATIVA_ELF_REAPER_IMAGE_H\n"
+    "#include <stdint.h>\n"
+    "extern const uint8_t larativa_elf_reaper_image[];\n"
+    "extern const uint64_t larativa_elf_reaper_image_size;\n"
+    "#endif\n",
+    encoding="utf-8",
+)
+print(f"Generated {output_c} and {output_h} ({len(image)} bytes; code={len(code)} bytes; RX + RW/BSS=2 pages)")

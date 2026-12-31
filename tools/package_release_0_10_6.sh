@@ -57,7 +57,7 @@ fi
 bash "$ROOT/tools/write_zip_sha256.sh" "${ZIP_PACKAGES[@]}"
 
 (cd "$OUT_DIR" && sha256sum BOOTX64_DEFAULT.EFI BOOTX64_LARAFS_ELF_VFS.EFI > EFI_SHA256SUMS.txt)
-sha256sum "$BUNDLE" > "$BUNDLE.sha256"
+(cd "$OUT_DIR" && sha256sum "$(basename "$BUNDLE")" > "$(basename "$BUNDLE").sha256")
 DEFAULT_SHA="$(sha256sum "$EFI_DEFAULT" | awk '{print $1}')"
 LARAFS_SHA="$(sha256sum "$EFI_LARAFS" | awk '{print $1}')"
 BUNDLE_SHA="$(sha256sum "$BUNDLE" | awk '{print $1}')"

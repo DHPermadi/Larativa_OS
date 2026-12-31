@@ -83,10 +83,18 @@ clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/process" \
   "$TMP/elf_smoke_image.c" -o "$TMP/test_elf64_smoke_image"
 "$TMP/test_elf64_smoke_image"
 
+# Direct invocation defaults to build/ and never creates generated files under kernel/.
 python3 "$ROOT/tools/generate_elf_reaper_image.py"
-clang -std=c11 -Wall -Wextra -Werror \
+[[ -s "$ROOT/build/elf_reaper_image.c" && -s "$ROOT/build/elf_reaper_image.h" ]]
+[[ ! -e "$ROOT/kernel/process/elf_reaper_image.c" && ! -e "$ROOT/kernel/process/elf_reaper_image.h" ]]
+
+# Host fixture compilation uses an isolated temporary output directory.
+python3 "$ROOT/tools/generate_elf_reaper_image.py" --output-dir "$TMP"
+[[ -s "$TMP/elf_reaper_image.c" && -s "$TMP/elf_reaper_image.h" ]]
+[[ ! -e "$ROOT/kernel/process/elf_reaper_image.c" && ! -e "$ROOT/kernel/process/elf_reaper_image.h" ]]
+clang -std=c11 -Wall -Wextra -Werror -I"$TMP" \
   "$ROOT/tests/test_elf64_reaper_image_host.c" "$ROOT/kernel/process/elf64.c" \
-  "$ROOT/kernel/process/elf_reaper_image.c" -o "$TMP/test_elf64_reaper_image"
+  "$TMP/elf_reaper_image.c" -o "$TMP/test_elf64_reaper_image"
 "$TMP/test_elf64_reaper_image"
 python3 "$ROOT/tools/check_elf64_spawn_lifecycle.py"
 python3 "$ROOT/tools/check_reaper_baseline.py"
@@ -95,3 +103,4 @@ python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
 python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"
 bash "$ROOT/tests/test_larafs_runner_source_identity.sh"
 bash "$ROOT/tests/test_write_zip_sha256.sh"
+bash "$ROOT/tests/test_bundle_checksum_relocatable.sh"

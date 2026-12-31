@@ -5,7 +5,6 @@ import argparse
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = ROOT / "kernel/process/elf_smoke_image.c"
 
 BASE = 0x1000
 SUCCESS_VA = 0x1100
@@ -70,15 +69,23 @@ image[0x2000:0x2008] = b"LARAELF!"
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--binary-output", type=Path, default=ROOT / "build/ELF_SMOKE_IMAGE.ELF")
+parser.add_argument(
+    "--c-output", type=Path,
+    help="optionally emit a C fixture source at this path (normally under build/)",
+)
 args = parser.parse_args()
 args.binary_output.parent.mkdir(parents=True, exist_ok=True)
 args.binary_output.write_bytes(image)
 
-lines = ["#include <stdint.h>", '#include "elf_smoke_image.h"', "",
-         "const uint8_t larativa_elf_smoke_image[] = {"]
-for start in range(0, len(image), 16):
-    chunk = image[start:start + 16]
-    lines.append("    " + ", ".join(f"0x{b:02X}u" for b in chunk) + ",")
-lines += ["};", "const uint64_t larativa_elf_smoke_image_size = sizeof(larativa_elf_smoke_image);", ""]
-OUTPUT.write_text("\n".join(lines), encoding="utf-8")
-print(f"Generated {OUTPUT} and {args.binary_output} ({len(image)} bytes, code={len(code)} bytes)")
+outputs = [str(args.binary_output)]
+if args.c_output is not None:
+    args.c_output.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["#include <stdint.h>", '#include "elf_smoke_image.h"', "",
+             "const uint8_t larativa_elf_smoke_image[] = {"]
+    for start in range(0, len(image), 16):
+        chunk = image[start:start + 16]
+        lines.append("    " + ", ".join(f"0x{b:02X}u" for b in chunk) + ",")
+    lines += ["};", "const uint64_t larativa_elf_smoke_image_size = sizeof(larativa_elf_smoke_image);", ""]
+    args.c_output.write_text("\n".join(lines), encoding="utf-8")
+    outputs.append(str(args.c_output))
+print(f"Generated {' and '.join(outputs)} ({len(image)} bytes, code={len(code)} bytes)")

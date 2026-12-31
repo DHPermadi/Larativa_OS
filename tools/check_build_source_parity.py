@@ -42,7 +42,9 @@ assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in sh, "Linux build must pass s
 assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in ps, "Windows build must pass stress-mode guard to assembly"
 
 assert 'ELF_LOADER_SMOKE="${LARATIVA_ELF_LOADER_SMOKE:-0}"' in sh and 'LARATIVA_ELF_LOADER_SMOKE=1' in sh, "Linux build must gate the ELF runtime fixture behind an explicit smoke flag"
-assert "$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE)" in ps and "kernel\\process\\elf_smoke_image.c" in ps, "Windows build must gate the same ELF runtime fixture"
+assert "$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE)" in ps and "build\\elf_smoke_image.c" in ps, "Windows build must compile the generated build/ ELF runtime fixture"
+assert '--c-output "$BUILD/elf_smoke_image.c"' in sh and "--c-output (Join-Path $Build 'elf_smoke_image.c')" in ps, "both builds must emit generated smoke source below build/"
+assert "kernel/process/elf_smoke_image.c" not in sh and "kernel\\process\\elf_smoke_image.c" not in ps, "builds must not compile generated C from kernel/"
 print("PASS: optional ELF runtime fixture is gated consistently in Linux and Windows builds")
 
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"

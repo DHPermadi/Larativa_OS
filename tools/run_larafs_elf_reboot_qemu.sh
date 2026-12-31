@@ -3,12 +3,27 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 QEMU="${QEMU:-qemu-system-x86_64}"
 BOOT_TIMEOUT="${LARAFS_ELF_BOOT_TIMEOUT_SECONDS:-75}"
-SUPPLIED_EFI="${LARAFS_ELF_REBOOT_EFI:-${ELF_REAPER_EFI:-}}"
+SUPPLIED_EFI="${LARAFS_ELF_REBOOT_EFI:-}"
 SUPPLIED_EFI_VARIABLE="build.sh"
-if [[ -n "${LARAFS_ELF_REBOOT_EFI:-}" ]]; then
+if [[ -n "$SUPPLIED_EFI" ]]; then
   SUPPLIED_EFI_VARIABLE="LARAFS_ELF_REBOOT_EFI"
-elif [[ -n "${ELF_REAPER_EFI:-}" ]]; then
-  SUPPLIED_EFI_VARIABLE="ELF_REAPER_EFI"
+fi
+if ! SOURCE_COMMIT="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null)"; then
+  echo 'ERROR: cannot identify source commit; run this gate from a Git checkout with a valid HEAD.' >&2
+  exit 2
+fi
+if [[ ! "$SOURCE_COMMIT" =~ ^[0-9a-f]{40,64}$ ]]; then
+  echo "ERROR: invalid source commit identity: $SOURCE_COMMIT" >&2
+  exit 2
+fi
+if ! SOURCE_STATUS="$(git -C "$ROOT" status --porcelain 2>/dev/null)"; then
+  echo 'ERROR: unable to inspect Git working-tree status; refusing to run an unidentified source tree.' >&2
+  exit 2
+fi
+if [[ -n "$SOURCE_STATUS" ]]; then
+  echo 'ERROR: working tree is not clean; commit or discard source changes before this acceptance gate.' >&2
+  printf '%s\n' "$SOURCE_STATUS" >&2
+  exit 2
 fi
 if ! command -v "$QEMU" >/dev/null 2>&1; then echo "ERROR: $QEMU is not installed or not in PATH." >&2; exit 2; fi
 find_first() { for candidate in "$@"; do if [[ -n "$candidate" && -f "$candidate" ]]; then printf '%s\n' "$candidate"; return 0; fi; done; return 1; }
@@ -118,7 +133,7 @@ cat "$OUT/DISK_PERSISTENCE_HASHES.txt"
 cp "$OUT/DISK_PERSISTENCE_HASHES.txt" "$OUT/SHA256SUMS_DISK_BETWEEN_BOOTS.txt"
 cat "$OUT/first.serial.log" "$OUT/second.serial.log" > "$OUT/COMBINED_SERIAL.log"
 cat > "$OUT/RUN_IDENTITY.txt" <<EOF
-source_commit=$(git -C "$ROOT" rev-parse HEAD)
+source_commit=$SOURCE_COMMIT
 efi_source=$EFI_SOURCE
 efi_source_variable=$SUPPLIED_EFI_VARIABLE
 disk_sha256_before_boot1=$DISK_SHA256_BEFORE_BOOT1

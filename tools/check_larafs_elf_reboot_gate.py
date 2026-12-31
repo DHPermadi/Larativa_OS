@@ -10,14 +10,20 @@ package = (ROOT / "tools/package_release_0_10_6.sh").read_text(encoding="utf-8")
 test = (ROOT / "tests/test_larafs_elf_disk_verifier.py").read_text(encoding="utf-8")
 
 checks = {
-    "two-boot runner accepts a caller-supplied exact EFI candidate under its own name and ELF_REAPER_EFI alias":
-        'SUPPLIED_EFI="${LARAFS_ELF_REBOOT_EFI:-${ELF_REAPER_EFI:-}}"' in runner
-        and 'SUPPLIED_EFI_VARIABLE="ELF_REAPER_EFI"' in runner
+    "two-boot runner accepts only its dedicated LARAFS_ELF_REBOOT_EFI variable":
+        'SUPPLIED_EFI="${LARAFS_ELF_REBOOT_EFI:-}"' in runner
+        and "ELF_REAPER_EFI" not in runner
+        and 'SUPPLIED_EFI_VARIABLE="LARAFS_ELF_REBOOT_EFI"' in runner
         and "Using supplied LaraFS ELF reboot EFI candidate:" in runner,
-    "supplied-EFI path generates only the matching fixture and skips build.sh":
+    "supplied-EFI path generates binary-only fixture in build output and skips build.sh":
         'if [[ -n "$SUPPLIED_EFI" ]]; then' in runner
         and 'python3 "$ROOT/tools/generate_elf_smoke_image.py" --binary-output "$FIXTURE"' in runner
+        and 'args.c_output is not None' in (ROOT / "tools/generate_elf_smoke_image.py").read_text(encoding="utf-8")
         and runner.index('if [[ -n "$SUPPLIED_EFI" ]]; then') < runner.index('LARATIVA_ELF_LOADER_SMOKE=1 LARATIVA_LARAFS_ELF_REBOOT_TEST=1 bash "$ROOT/build.sh"'),
+    "runner refuses missing or invalid Git source identity and dirty trees":
+        'git -C "$ROOT" rev-parse --verify HEAD' in runner
+        and 'git -C "$ROOT" status --porcelain' in runner
+        and 'source_commit=$SOURCE_COMMIT' in runner,
     "runner records the supplied EFI SHA-256": "efi_sha256=$EFI_SHA256" in runner,
     "runner snapshots the same disk before boot 1, between boots and after boot 2 and prints all three hashes":
         all(token in runner for token in ("disk.before-boot1.img", "disk.after-boot1-before-boot2.img", "disk.after-boot2.img",
@@ -37,6 +43,16 @@ checks = {
         'tests/test_write_zip_sha256.sh' in (ROOT / "tests/run_host_tests.sh").read_text(encoding="utf-8"),
     "host regression covers tampered disk data and post-boot-2 modification":
         "outside-extent mutation was accepted" in test and "post-boot-2 disk mutation was accepted" in test,
+    "both platform builds generate optional smoke C source only below build/":
+        '--c-output "$BUILD/elf_smoke_image.c"' in (ROOT / "build.sh").read_text(encoding="utf-8")
+        and "--c-output (Join-Path $Build 'elf_smoke_image.c')" in (ROOT / "build.ps1").read_text(encoding="utf-8")
+        and 'build\\elf_smoke_image.c' in (ROOT / "build.ps1").read_text(encoding="utf-8"),
+    "release package includes source ZIP, Git bundle, two 0.10.6 EFI candidates and manifest":
+        all(token in package for token in ("BOOTX64_DEFAULT.EFI", "BOOTX64_LARAFS_ELF_VFS.EFI",
+                                             "EFI_SHA256SUMS.txt", "LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt",
+                                             "git bundle create", "write_zip_sha256.sh")),
+    "host suite exercises missing-Git and dirty-tree source identity failures":
+        'tests/test_larafs_runner_source_identity.sh' in (ROOT / "tests/run_host_tests.sh").read_text(encoding="utf-8"),
 }
 for label, passed in checks.items():
     print(("PASS" if passed else "FAIL") + ": " + label)

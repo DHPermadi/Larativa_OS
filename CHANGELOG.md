@@ -1,10 +1,14 @@
-## Prototype 0.10.6 — Exact EFI replay and package integrity
+## Prototype 0.10.6 — Exact EFI replay and package integrity (review correction)
 
-- `tools/run_larafs_elf_reboot_qemu.sh` now accepts an exact prebuilt EFI via `LARAFS_ELF_REBOOT_EFI`; `ELF_REAPER_EFI` is also accepted as a compatibility alias. When set, the runner generates only the fixture required for the disposable disk and does not invoke `build.sh` or replace the supplied EFI.
+- The LaraFS two-boot runner accepts an exact prebuilt EFI only through `LARAFS_ELF_REBOOT_EFI`; it deliberately ignores `ELF_REAPER_EFI`, which belongs to the separate reaper-stress runner.
+- The runner refuses missing Git metadata, invalid HEAD identities, and dirty working trees before starting a VM. A PASS can no longer be emitted with an empty `source_commit`.
+- The ELF smoke generator emits a binary-only fixture by default. Linux and Windows build scripts place optional generated C under `build/`, and exact-EFI mode never writes a C file under `kernel/`.
+- The release packager now builds and exports both the default and LaraFS/VFS ELF 0.10.6 EFI candidates, an EFI SHA-256 manifest, the source ZIP and sidecar, the full-history Git bundle and checksum, toolchain manifests, and a package manifest.
+- `tools/run_larafs_elf_reboot_qemu.sh` accepts an exact prebuilt EFI via `LARAFS_ELF_REBOOT_EFI`; when set, the runner does not invoke `build.sh` or replace the supplied EFI.
 - The two-boot runner snapshots the disposable NVMe image before boot 1, between boots, and after boot 2. It prints and writes all three SHA-256 values, then requires the post-boot-1 and post-boot-2 disk bytes and hashes to match.
 - Added a reusable ZIP SHA-256 sidecar helper. The release packager creates a `.sha256` file for every ZIP in its output directory, and the helper supports any number of ZIP paths.
 - Added host regressions for disk snapshot verification, exact-EFI gate contracts, ZIP sidecar generation/checking, and invalid archive rejection.
-- QEMU/OVMF was not run in this workspace; this change does not claim a new runtime PASS. The prior user-relayed Claude report for the 0.10.5 exact-EFI two-boot test remains external evidence.
+- QEMU/OVMF was not run in this workspace; this review correction does not claim a new runtime PASS. Claude previously reported the 0.10.5 exact-EFI two-boot PASS as external evidence.
 
 ## Prototype 0.10.5 — LaraFS/VFS ELF execution (Task 2)
 

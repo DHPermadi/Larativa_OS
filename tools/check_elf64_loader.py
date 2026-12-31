@@ -29,6 +29,11 @@ checks = {
     "runtime fixture verifies zeroed BSS": "BSS_CHECK_VA" in smoke_generator and "zeroed BSS verified" in smoke_generator,
     "QEMU runner requires actual user-mode success marker": "ELF64 loader PASS: RX/RW mappings and zeroed BSS verified" in smoke_runner,
     "smoke fixture is not in normal default EFI": 'if [[ "$ELF_LOADER_SMOKE" == "1" ]]' in build_sh and "if ($ElfLoaderSmoke -eq '1')" in build_ps,
+    "generated smoke C source is confined to build/ rather than kernel/":
+        '--c-output "$BUILD/elf_smoke_image.c"' in build_sh
+        and "--c-output (Join-Path $Build 'elf_smoke_image.c')" in build_ps
+        and "kernel/process/elf_smoke_image.c" not in build_sh
+        and "kernel\\process\\elf_smoke_image.c" not in build_ps,
 }
 for name, ok in checks.items():
     print(("PASS" if ok else "FAIL") + ": " + name)

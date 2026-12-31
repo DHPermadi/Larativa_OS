@@ -13,9 +13,9 @@ LARAFS_ELF_REBOOT_EFI=/path/to/BOOTX64_LARAFS_ELF_VFS.EFI \
   bash tools/run_larafs_elf_reboot_qemu.sh
 ```
 
-`ELF_REAPER_EFI` is accepted as a compatibility alias. If either variable is set, the runner validates and copies that exact non-empty EFI file into the boot volume. It generates the disk fixture from the checked-out source, but it does not invoke `build.sh` and does not rebuild or replace the supplied EFI. The runner records the supplied EFI SHA-256 and the selected variable name in `RUN_IDENTITY.txt`.
+Only `LARAFS_ELF_REBOOT_EFI` is recognized by this LaraFS gate. `ELF_REAPER_EFI` belongs to the separate process-reaper stress gate and is deliberately ignored here, so a stale environment variable cannot redirect this test. If the dedicated variable is set, the runner validates and copies that exact non-empty EFI file into the boot volume. It generates the binary disk fixture under `build/` only (without emitting or modifying a C source file), but it does not invoke `build.sh` and does not rebuild or replace the supplied EFI. The runner records the supplied EFI SHA-256 and the selected variable name in `RUN_IDENTITY.txt`.
 
-Without either variable, the prior source-build behavior remains unchanged.
+Without the dedicated variable, the prior source-build behavior remains unchanged. The runner now requires a valid Git `HEAD` and a clean working tree before booting; missing Git metadata or a dirty tree fails closed, and `RUN_IDENTITY.txt` records the verified full commit rather than an empty value.
 
 ## 2. Record and compare the three disk hashes
 
@@ -47,3 +47,11 @@ The release acceptance record lists actual results for EFI builds, host tests, s
 - LaraFS v1 has no journal/COW or power-loss recovery; a clean two-boot result is not a crash-consistency guarantee.
 - Hardware NVMe and physical-hardware execution are not covered by this maintenance release.
 - Task 3 remains unstarted.
+
+
+## Reviewer follow-up hardening
+
+- The LaraFS runner no longer reads `ELF_REAPER_EFI`; only `LARAFS_ELF_REBOOT_EFI` can supply an exact candidate.
+- Source identity is checked before VM startup. A non-Git source ZIP or dirty checkout is rejected rather than producing a PASS with an empty/ambiguous commit.
+- The smoke fixture generator emits only the binary by default. Build scripts explicitly place optional generated C under `build/`; exact-EFI mode emits no C source.
+- The release package script now builds and includes both default and LaraFS/VFS EFI 0.10.6 candidates, their SHA-256 manifest, the source ZIP and sidecar, a full-history Git bundle and its checksum, plus `LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt`.

@@ -11,7 +11,14 @@ python3 "$ROOT/tools/mk_larafs_image.py" --output "$TMP/LARAFS_TEST_IMAGE.img" -
 "$TMP/test_larafs" "$TMP/LARAFS_TEST_IMAGE.img"
 "$TMP/test_larafs" --persist-write "$TMP/LARAFS_TEST_IMAGE.img"
 "$TMP/test_larafs" --persist-verify "$TMP/LARAFS_TEST_IMAGE.img"
-python3 "$ROOT/tools/generate_elf_smoke_image.py" --binary-output "$TMP/ELF_SMOKE_IMAGE.ELF"
+KERNEL_SMOKE_SOURCE_HASH="$(sha256sum "$ROOT/kernel/process/elf_smoke_image.c" | awk '{print $1}')"
+python3 "$ROOT/tools/generate_elf_smoke_image.py" --binary-output "$TMP/ELF_SMOKE_BINARY_ONLY.ELF"
+[[ -s "$TMP/ELF_SMOKE_BINARY_ONLY.ELF" && ! -e "$TMP/elf_smoke_image.c" ]]
+[[ "$(sha256sum "$ROOT/kernel/process/elf_smoke_image.c" | awk '{print $1}')" == "$KERNEL_SMOKE_SOURCE_HASH" ]]
+echo 'PASS: binary-only ELF fixture generation does not create or modify C source under kernel/'
+python3 "$ROOT/tools/generate_elf_smoke_image.py" \
+  --binary-output "$TMP/ELF_SMOKE_IMAGE.ELF" \
+  --c-output "$TMP/elf_smoke_image.c"
 python3 "$ROOT/tools/mk_larafs_image.py" --output "$TMP/LARAFS_ELF_IMAGE.img" --size-mib 2 --elf-file "$TMP/ELF_SMOKE_IMAGE.ELF"
 "$TMP/test_larafs" --expect-elf "$TMP/LARAFS_ELF_IMAGE.img" "$TMP/ELF_SMOKE_IMAGE.ELF"
 clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/include" \
@@ -71,10 +78,9 @@ clang -std=c11 -Wall -Wextra -Werror \
   "$ROOT/tests/test_clock_validation_host.c" -o "$TMP/test_clock_validation"
 "$TMP/test_clock_validation"
 
-python3 "$ROOT/tools/generate_elf_smoke_image.py"
-clang -std=c11 -Wall -Wextra -Werror \
+clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/process" \
   "$ROOT/tests/test_elf64_smoke_image_host.c" "$ROOT/kernel/process/elf64.c" \
-  "$ROOT/kernel/process/elf_smoke_image.c" -o "$TMP/test_elf64_smoke_image"
+  "$TMP/elf_smoke_image.c" -o "$TMP/test_elf64_smoke_image"
 "$TMP/test_elf64_smoke_image"
 
 python3 "$ROOT/tools/generate_elf_reaper_image.py"
@@ -87,5 +93,5 @@ python3 "$ROOT/tools/check_reaper_baseline.py"
 
 python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
 python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"
-
+bash "$ROOT/tests/test_larafs_runner_source_identity.sh"
 bash "$ROOT/tests/test_write_zip_sha256.sh"

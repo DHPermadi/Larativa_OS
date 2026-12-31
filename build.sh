@@ -9,7 +9,7 @@ command -v lld-link >/dev/null || { echo 'lld-link is required'; exit 1; }
 COMMON=(--target=x86_64-pc-win32-coff -std=c11 -O2 -ffreestanding
   -fno-stack-protector -fno-builtin -fno-unwind-tables
   -fno-asynchronous-unwind-tables -mno-red-zone -mgeneral-regs-only
-  -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/kernel/arch/x86_64")
+  -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/kernel/arch/x86_64" -I"$ROOT/kernel/process")
 PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
 case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
@@ -113,8 +113,10 @@ SOURCES=(
   "$ROOT/kernel/mm/protect_image.c"
 )
 if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
-  python3 "$ROOT/tools/generate_elf_smoke_image.py"
-  SOURCES+=("$ROOT/kernel/process/elf_smoke_image.c")
+  python3 "$ROOT/tools/generate_elf_smoke_image.py" \
+    --binary-output "$BUILD/ELF_SMOKE_IMAGE.ELF" \
+    --c-output "$BUILD/elf_smoke_image.c"
+  SOURCES+=("$BUILD/elf_smoke_image.c")
 fi
 if [[ "$PROCESS_REAPER_ELF_STRESS" == "1" ]]; then
   python3 "$ROOT/tools/generate_elf_reaper_image.py"

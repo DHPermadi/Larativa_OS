@@ -1,16 +1,22 @@
-# LARATIVA OS — Prototype 0.10.1 (ELF First-Process & Reaper Stress Fixes)
+# LARATIVA OS — Prototype 0.10.2 (ELF Reaper Baseline & Per-Process Memory Checks)
 
-LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.1 memperbaiki urutan pembuatan address space pada `larativa_process_spawn_elf`, menambah diagnostik penyebab spawn gagal, memperbesar scheduler menjadi 32 slot, dan menambah gate ELF sebagai proses user pertama serta stress 1.000 siklus untuk ELF multi-halaman. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
+LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.2 memperbaiki baseline stress reaper agar semua proses user yang dibuat saat boot benar-benar direap sebelum warm-up dan pengukuran free-page baseline. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
 
-**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.1 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
+**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.2 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
 
-## Perubahan utama 0.10.1
+## Perubahan utama 0.10.2
+
+- **Reliable reaper baseline:** semua ownership record proses yang dibuat selama boot harus menjadi kosong sebelum warm-up. Drain memiliki batas 2.000 scheduler ticks dan yield watchdog, serta menghasilkan log jumlah record awal. Baseline baru diambil setelah warm-up ikut direap dan tidak tersisa ownership record.
+- **Per-process ELF verification:** setiap stress ELF membaca initialized RW data, memeriksa zeroed BSS di awal dan akhir dua halaman, menulis/membaca sentinel pada kedua halaman, melakukan syscall yield, lalu memverifikasi data sekali lagi sebelum exit. Kegagalan menulis `[ELF-REAPER-FAIL]` dan membuat gate gagal.
+- **Concurrent process capacity:** maksimum 16 proses user yang memiliki address space secara bersamaan. Batas ini disengaja dan selaras dengan 16 process ownership records serta 16 VMM user-space roots. Scheduler memiliki 32 task slots yang juga dipakai task kernel/desktop; 32 bukan batas proses user. Stress 1.000 siklus tetap dilakukan satu proses ELF pada satu waktu. Kapasitas simultan 16 proses didokumentasikan dan diperiksa secara statis; uji saturasi 16 proses bersamaan di QEMU belum dilakukan.
+
+## Perubahan yang diwarisi 0.10.1
 
 - **First ELF process:** `larativa_process_spawn_elf()` kini memanggil `larativa_vmm_space_create()` dan menetapkan `root_created` sebelum meminta `larativa_vmm_user_region_base()`. Gate khusus melewati demo ring-3 agar ELF menjadi address space user pertama.
 - **Spawn diagnostics:** setiap tahap loader melaporkan alasan gagal yang berbeda (argumen/NX/record penuh/parser/address space/user region/PT_LOAD/stack/task capacity/rollback).
-- **Scheduler capacity:** kapasitas task dinaikkan dari 8 menjadi 32 slot. Batas address-space/process ownership tetap 16 agar sesuai kapasitas VMM dan process record.
+- **Scheduler capacity:** kapasitas task dinaikkan dari 8 menjadi 32 slot. Batas maksimum proses user bersamaan tetap 16, sesuai kapasitas VMM dan process record; 32 task slot scheduler juga dipakai task kernel/desktop.
 - **ELF reaper fixture:** ditambahkan ELF64 static PIC tanpa output yang berakhir melalui syscall exit, dengan RX dan RW/BSS dua halaman. Stress gate melakukan warm-up, 1.000 create/exit/reap, lalu mewajibkan free physical bytes kembali ke baseline.
-- **Runtime gates:** `run_elf64_loader_qemu.sh` sekarang menguji ELF sebagai proses ring-3 pertama. `run_elf_reaper_stress_qemu.sh` menguji 1.000 ELF multi-page, dan keduanya diwajibkan oleh release orchestrator dan CI.
+- **Runtime gates:** `run_elf64_loader_qemu.sh` sekarang menguji ELF sebagai proses ring-3 pertama. `run_elf_reaper_stress_qemu.sh` menguji 1.000 ELF multi-page setelah drain semua proses boot, warm-up reap, dan per-proses RW/BSS/yield validation; keduanya diwajibkan oleh release orchestrator dan CI.
 - **Build options:** `LARATIVA_ELF_LOADER_FIRST=1` memerlukan `LARATIVA_ELF_LOADER_SMOKE=1`; `LARATIVA_PROCESS_REAPER_ELF_STRESS=1` memerlukan `LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1`. Linux dan Windows scripts memakai flag yang sama.
 
 
@@ -31,7 +37,7 @@ LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis U
 | Area | Fondasi yang tersedia | Belum dianggap selesai |
 |---|---|---|
 | M9 input | PS/2 IRQ1/IRQ12 melalui I/O APIC, antrean event, desktop wake, polling fallback | USB HID controller runtime dan hardware input acceptance |
-| M10 user mode | Dua demo ring 3, CR3/TSS switching, syscall, pointer validation, process ownership/reaper, static PIC ET_DYN loader | Multi-process stress, ELF QEMU execution, process-fault/reload stress, ELF relocations and dynamic linking |
+| M10 user mode | Dua demo ring 3, CR3/TSS switching, syscall, pointer validation, process ownership/reaper, static PIC ET_DYN loader, 1.000-cycle sequential multi-page ELF reaper fixture | Exact ELF QEMU execution, concurrent-child stress, fault-terminated ELF stress, mid-load failure injection, ELF relocations and dynamic linking |
 | M11 storage | NVMe CID/quarantine, monotonic deadline + CAP.TO, opt-in write/flush, bounded LaraFS in-place write | Journal/COW, metadata transactions, crash/power-loss recovery dan 2-boot QEMU acceptance 0.9.4 |
 | M12 USB | HID boot report parser, software xHCI transfer ring | xHCI controller initialization, enumeration, descriptors, event ring dan hotplug |
 | M13 network | DHCP/DNS parser, limited TCP state core | NIC RX/TX, full TCP data plane, TLS/HTTPS |
@@ -43,7 +49,7 @@ LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis U
 
 `build/TOOLCHAIN.txt` mencatat Clang 17.0.0 dan LLD 17.0.0 untuk build ini. Dua clean build Linux dengan toolchain/input sama harus menghasilkan EFI hash yang sama setelah `/Brepro`. Ini tidak menyatakan hash dari toolchain lain akan identik. Windows PowerShell build belum dijalankan di workspace ini.
 
-QEMU dan OVMF tidak terpasang. Karena itu boot baseline, clock accuracy runtime, ring 3, reaper 1.000 siklus, H1 timeout/bad-CID, H2 route-failure fallback, LaraFS NVMe two-boot readback, dan ELF ring-3 smoke **belum dijalankan di sini**. CI disiapkan, tetapi belum ada hasil workflow dari GitHub.
+QEMU dan OVMF tidak terpasang. Karena itu boot baseline, clock accuracy runtime, ring 3, reaper 1.000 siklus dengan drain baseline baru, H1 timeout/bad-CID, H2 route-failure fallback, LaraFS NVMe two-boot readback, dan ELF ring-3 smoke **belum dijalankan di sini**. CI disiapkan, tetapi belum ada hasil workflow dari GitHub.
 
 ## Build dan tes
 
@@ -77,4 +83,4 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Riwayat
 
-Riwayat milestone 0.8.5 sampai 0.10.1 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_1.md`](docs/RELEASE_0_10_1.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+Riwayat milestone 0.8.5 sampai 0.10.2 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_2.md`](docs/RELEASE_0_10_2.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).

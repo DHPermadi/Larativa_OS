@@ -18,6 +18,7 @@ python3 tools/check_nvme_deadlines.py
 python3 tools/check_pm_timer_clock.py
 python3 tools/check_elf64_loader.py
 python3 tools/check_elf64_spawn_lifecycle.py
+python3 tools/check_reaper_baseline.py
 python3 tools/check_runtime_fault_gates.py
 python3 tools/check_m11_persistent_storage.py
 python3 tools/check_m12_m13_foundation.py

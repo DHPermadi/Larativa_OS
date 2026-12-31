@@ -29,9 +29,11 @@ QEMU_STATUS=$?
 set -e
 require_marker() { local marker="$1" label="$2"; if ! grep -Fq "$marker" "$SERIAL" 2>/dev/null; then echo "FAIL: $label marker missing (QEMU status $QEMU_STATUS)." >&2; tail -180 "$SERIAL" >&2 || true; cat "$QLOG" >&2 || true; exit 1; fi; }
 require_marker '[PASS] Clock accuracy gate: monotonic source agrees with calibrated LAPIC within 5 percent.' 'clock gate'
+require_marker '[REAPER] Boot process records drained before warm-up;' 'boot-process drain'
+require_marker '[REAPER] Baseline captured after boot drain and warm-up reap;' 'post-warm-up baseline'
 require_marker '[USER] ELF64 loader PASS: RX/RW mappings and zeroed BSS verified.' 'ELF loader smoke'
 require_marker '[PASS] ELF process reaper: 1000 create/exit cycles; free physical bytes returned to baseline.' 'ELF 1000-cycle reaper'
-if grep -Eiq '\[FAIL\]|\[ELF-FAIL\]|\[ELF-FAULT\]|\[LARATIVA KERNEL PANIC\]|double fault|triple fault|\[SCHED-FAULT\]' "$SERIAL"; then
+if grep -Eiq '\[FAIL\]|\[ELF-FAIL\]|\[ELF-REAPER-FAIL\]|\[PROC-FAULT\]|\[ELF-FAULT\]|\[LARATIVA KERNEL PANIC\]|double fault|triple fault|\[SCHED-FAULT\]' "$SERIAL"; then
   echo 'FAIL: ELF reaper stress log contains a failure or kernel fault.' >&2; tail -180 "$SERIAL" >&2 || true; exit 1
 fi
 echo 'PASS: 1000 multi-page ELF create/exit/reap cycles returned free physical memory to baseline.'

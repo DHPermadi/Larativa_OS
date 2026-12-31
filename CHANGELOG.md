@@ -1,5 +1,13 @@
 # LARATIVA OS Changelog
 
+## Prototype 0.10.2 — ELF Reaper Baseline Fix
+
+- Drain all boot-created user-process ownership records before reaper warm-up and free-page baseline capture; drain has tick and yield watchdogs.
+- Require warm-up process ownership to be fully reclaimed before taking baseline.
+- Upgrade the 1,000-cycle ELF fixture to validate initialized RW data, zeroed BSS on both pages, write/readback, and syscall-yield preservation for every child. The runtime gate rejects a per-process failure marker.
+- Document the intentional limit of 16 concurrent user processes (32 scheduler slots include kernel/desktop tasks).
+
+
 ## Prototype 0.10.1 — First-Process ELF and Multi-Page Reaper Stress
 
 - Fixed the first-process ELF loader ordering: the process address space is now created and recorded before querying the dynamically selected user-region base. This specifically covers a boot where no ring-3 demo process has selected the user PML4 slot yet.

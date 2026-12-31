@@ -16,4 +16,4 @@ Run the QEMU test using `bash tools/run_elf64_loader_qemu.sh`. It requires QEMU,
 
 ## Not yet supported
 
-No relocations, dynamic linking, shared objects, `ET_EXEC`, process arguments/environment, ELF TLS, demand paging, `mmap`, general `execve`, or Linux ABI compatibility. Process reaper stress must be expanded to multi-page, concurrent, fault-terminated, and mid-load failure cases before the loader is considered complete.
+No relocations, dynamic linking, shared objects, `ET_EXEC`, process arguments/environment, ELF TLS, demand paging, `mmap`, general `execve`, or Linux ABI compatibility. The 0.10.2 reaper fixture checks initialized RW data, zeroed BSS at both ends of a two-page range, writes/readbacks those pages, performs a syscall yield, and verifies state before exit on every sequential stress child. Still required before treating the loader as complete: concurrent-child stress, fault-terminated ELF stress, mid-load failure injection in QEMU, and exact-commit runtime acceptance. Concurrent user processes are intentionally capped at 16 by the process ownership table and VMM user-space root registry.

@@ -10,8 +10,11 @@
 
 #define USER_CODE_OFFSET  0x0000000000000000ULL
 #define USER_STACK_OFFSET 0x0000000000010000ULL
+/* Intentional concurrent-user-process limit: the VMM root registry is also 16. */
 #define LARATIVA_MAX_PROCESS_RECORDS 16u
 #define LARATIVA_REAPER_STRESS_CYCLES 1000u
+#define LARATIVA_REAPER_BOOT_DRAIN_MAX_TICKS 2000u
+#define LARATIVA_REAPER_BOOT_DRAIN_MAX_YIELDS 2000000u
 #define LARATIVA_PROCESS_MAX_ELF_PAGES (LARATIVA_ELF64_MAX_LOAD_PAGES + LARATIVA_ELF64_STACK_PAGES)
 
 typedef struct {
@@ -411,6 +414,34 @@ bool larativa_process_task_active(uint32_t task_id) {
 uint64_t larativa_process_reaped_count(void) { return g_process_reaped_count; }
 
 #ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
+static uint32_t count_used_process_records(void) {
+    uint32_t count = 0;
+    uint64_t irq_flags = larativa_irq_save();
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i)
+        if (g_process_records[i].used) ++count;
+    larativa_irq_restore(irq_flags);
+    return count;
+}
+
+/* Existing boot demos and ELF smoke tasks must be fully reaped before warm-up
+   and baseline capture. Count ownership records, not only active tasks: a
+   dead/orphaned record is still owned memory and must not contaminate baseline. */
+static bool wait_for_boot_process_records_to_drain(uint32_t *out_initial_count) {
+    larativa_scheduler_stats_t start_stats, current_stats;
+    larativa_scheduler_get_stats(&start_stats);
+    uint32_t initial_count = count_used_process_records();
+    if (out_initial_count) *out_initial_count = initial_count;
+
+    for (uint32_t yields = 0; yields < LARATIVA_REAPER_BOOT_DRAIN_MAX_YIELDS; ++yields) {
+        if (count_used_process_records() == 0u) return true;
+        larativa_scheduler_get_stats(&current_stats);
+        if ((current_stats.ticks - start_stats.ticks) >= LARATIVA_REAPER_BOOT_DRAIN_MAX_TICKS)
+            break;
+        larativa_scheduler_yield();
+    }
+    return count_used_process_records() == 0u;
+}
+
 static uint32_t spawn_reaper_stress_child(const char *name) {
 #ifdef LARATIVA_PROCESS_REAPER_ELF_STRESS
     return larativa_process_spawn_elf(larativa_elf_reaper_image,
@@ -422,6 +453,17 @@ static uint32_t spawn_reaper_stress_child(const char *name) {
 
 void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
     (void)argument;
+    uint32_t boot_owned_records = 0;
+    if (!wait_for_boot_process_records_to_drain(&boot_owned_records)) {
+        larativa_serial_write("[FAIL] Process reaper could not drain boot-time process records before baseline; remaining=");
+        larativa_serial_write_u64(count_used_process_records());
+        larativa_serial_write("\n");
+        larativa_scheduler_task_exit();
+    }
+    larativa_serial_write("[REAPER] Boot process records drained before warm-up; initial_records=");
+    larativa_serial_write_u64(boot_owned_records);
+    larativa_serial_write("\n");
+
     /* Warm the kernel stack arena once; its intermediate kernel page-table pages are retained. */
     uint32_t warmup = spawn_reaper_stress_child("reaper-warmup");
     if (warmup == UINT32_MAX) {
@@ -430,8 +472,17 @@ void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
     }
     while (larativa_process_task_active(warmup)) larativa_scheduler_yield();
 
+    /* The warm-up has exited and its address space + kernel stack have been
+       reaped by the bootstrap context before this task can run again. */
+    if (count_used_process_records() != 0u) {
+        larativa_serial_write("[FAIL] Process reaper warm-up ownership record remains before baseline.\n");
+        larativa_scheduler_task_exit();
+    }
     larativa_memory_stats_t baseline;
     larativa_phys_get_stats(&baseline);
+    larativa_serial_write("[REAPER] Baseline captured after boot drain and warm-up reap; free_bytes=");
+    larativa_serial_write_u64(baseline.free_bytes);
+    larativa_serial_write("\n");
     for (uint32_t cycle = 0; cycle < LARATIVA_REAPER_STRESS_CYCLES; ++cycle) {
         uint32_t child = spawn_reaper_stress_child("reaper-stress");
         if (child == UINT32_MAX) {

@@ -8,9 +8,9 @@
 
 - Create the per-process VMM root and set `root_created` before asking the VMM for the dynamically selected user-region base. An ELF image can now be the first user address space after boot, without relying on demo ring-3 tasks to preselect the PML4 slot.
 - Emit distinct `[ELF-FAIL]` diagnostics for invalid arguments, missing NX, full process-record table, parser rejection, root creation, user-region selection, PT_LOAD page allocation/mapping/copy, stack setup, scheduler capacity and rollback failures.
-- Increase scheduler task slots from 8 to 32 for combined IPC, desktop, demo, smoke and stress configurations. Process ownership records and VMM user-space roots remain bounded at 16; this is not unlimited process capacity.
+- Increase scheduler task slots from 8 to 32 for combined IPC, desktop, demo, smoke and stress configurations. Process ownership records and VMM user-space roots remain bounded at 16; this is an intentional maximum of 16 concurrent user processes. The 32 scheduler task slots also contain kernel/desktop tasks and do not mean 32 user processes.
 - Add `LARATIVA_ELF_LOADER_FIRST=1`, which skips demo ring-3 creation and runs the ELF loader smoke as the first user process.
-- Add a quiet static PIC multi-page ELF fixture with RX code and a two-page RW/BSS range. The opt-in stress worker performs 1,000 create/exit/reap cycles and requires free physical bytes to return to the post-warm-up baseline.
+- Add a quiet static PIC multi-page ELF fixture with RX code and a two-page RW/BSS range. The opt-in stress worker performs 1,000 create/exit/reap cycles and requires free physical bytes to return to the post-warm-up baseline. In 0.10.2, boot-time processes are drained before warm-up and each ELF child verifies its RW/BSS mappings and syscall-yield state.
 - Add `tools/run_elf_reaper_stress_qemu.sh` and require both first-process and ELF-reaper gates in the release orchestrator and GitHub Actions workflow. Linux and PowerShell build scripts expose matching options.
 
 ## Validation in this workspace

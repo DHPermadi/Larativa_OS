@@ -10,10 +10,17 @@ if [[ -z "$OVMF_CODE" ]]; then OVMF_CODE="$(find_first /usr/share/OVMF/OVMF_CODE
 if [[ -z "$OVMF_VARS" ]]; then OVMF_VARS="$(find_first /usr/share/OVMF/OVMF_VARS.fd /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/edk2/ovmf/OVMF_VARS.fd /usr/share/edk2/x64/OVMF_VARS.fd)" || { echo 'ERROR: OVMF_VARS not found.' >&2; exit 2; }; fi
 command -v timeout >/dev/null 2>&1 || { echo 'ERROR: GNU timeout is required.' >&2; exit 2; }
 OUT="$ROOT/build/qemu_elf_reaper_stress"; SRC="$OUT/source"; BOOT="$OUT/boot"
-rm -rf "$SRC" "$BOOT"; mkdir -p "$SRC" "$BOOT/EFI/BOOT"
-(cd "$ROOT" && tar --exclude='./build' --exclude='./.git' -cf - .) | (cd "$SRC" && tar -xf -)
-(cd "$SRC" && LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1 LARATIVA_PROCESS_REAPER_ELF_STRESS=1 LARATIVA_ELF_LOADER_SMOKE=1 LARATIVA_REAPER_STRESS_FAST=1 bash ./build.sh)
-cp "$SRC/build/BOOTX64.EFI" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+rm -rf "$SRC" "$BOOT"; mkdir -p "$BOOT/EFI/BOOT"
+if [[ -n "${ELF_REAPER_EFI:-}" ]]; then
+  [[ -f "$ELF_REAPER_EFI" ]] || { echo "ERROR: ELF_REAPER_EFI does not exist: $ELF_REAPER_EFI" >&2; exit 2; }
+  cp "$ELF_REAPER_EFI" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+  echo "Using supplied ELF reaper EFI candidate: $ELF_REAPER_EFI"
+else
+  mkdir -p "$SRC"
+  (cd "$ROOT" && tar --exclude='./build' --exclude='./.git' -cf - .) | (cd "$SRC" && tar -xf -)
+  (cd "$SRC" && LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1 LARATIVA_PROCESS_REAPER_ELF_STRESS=1 LARATIVA_ELF_LOADER_SMOKE=1 LARATIVA_REAPER_STRESS_FAST=1 bash ./build.sh)
+  cp "$SRC/build/BOOTX64.EFI" "$BOOT/EFI/BOOT/BOOTX64.EFI"
+fi
 cp "$OVMF_VARS" "$OUT/OVMF_VARS.fd"
 SERIAL="$OUT/serial.log"; QLOG="$OUT/qemu.log"; rm -f "$SERIAL" "$QLOG"
 set +e

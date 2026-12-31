@@ -13,6 +13,10 @@
 - Host tests validate the generated fixture's ELF layout, initialized data, diagnostic marker, and required syscall instruction sequences.
 - Maximum concurrent user processes is explicitly documented as 16, matching process ownership records and VMM user-space root registry. Scheduler task slots remain 32 and include non-user kernel tasks.
 
+## Runtime runner
+
+`tools/run_elf_reaper_stress_qemu.sh` can either build the stress EFI from the current source (default) or boot an exact prebuilt candidate by setting `ELF_REAPER_EFI=/absolute/path/to/BOOTX64.EFI`. The supplied-candidate mode is intended for independent review against the SHA-256 manifest.
+
 ## Validation status
 
 Source/static and host checks must be run from the exact commit. QEMU+OVMF runtime remains pending until the exact `run_elf_reaper_stress_qemu.sh` EFI is booted and its serial log contains both drain markers and the final 1,000-cycle PASS marker, with no `[ELF-REAPER-FAIL]` or kernel fault. This workspace does not have QEMU/OVMF installed, so it must not claim runtime PASS.

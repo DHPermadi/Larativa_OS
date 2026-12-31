@@ -1,0 +1,390 @@
+PASS: /mnt/data/larativa_0_10_2_work/repo/source/build/BOOTX64.EFI
+  machine=AMD64  format=PE32+  subsystem=EFI application
+  entry_rva=0x1000  sections=4  external_imports=none
+NOTE: Static validation only; firmware/VM execution has not been performed here.
+PASS: exactly 256 ISR stubs exist
+PASS: CPU-error-code and synthetic-error-code vectors are normalized
+PASS: common ISR has stack alignment, Microsoft x64 shadow space, C dispatch, and IRETQ
+PASS: C interrupt-frame offsets match the complete 176-byte long-mode frame
+PASS: ISR dispatcher can return a different task frame before IRETQ
+NOTE: Source/static checks only; no CPU/firmware runtime execution was performed.
+PASS: UEFI conventional memory only
+PASS: page zero / low memory reserved
+PASS: 4 KiB physical bitmap allocator
+PASS: contiguous page allocations
+PASS: exact allocation free validation
+PASS: allocation ledger / leak candidates
+PASS: PML4/PDPT/PD/PT indices
+PASS: 1 GiB huge page splitting
+PASS: 2 MiB huge page splitting
+PASS: map/unmap/protect APIs
+PASS: NX enable and supervisor WP handoff
+PASS: inherited firmware CR0.WP is explicitly inspected and cleared
+PASS: page-table identity mappings writable before WP
+PASS: WP enabled only after kernel-image hardening
+PASS: four-level-only guard
+PASS: skip redundant writes to inherited page-table entries
+PASS: two-sided unmapped guard pages
+PASS: guard fault CR2 diagnosis
+PASS: UEFI Loaded Image Protocol captured
+PASS: kernel PE section hardening
+PASS: runtime memory self-tests wired
+PASS: read-only user NX test
+PASS: PE32+ EFI image contains 2,471,728 bytes of .data virtual memory (includes static bitmap/ledger)
+NOTE: These are source/binary-layout checks only; no UEFI/VM runtime execution was performed.
+PASS: interrupt frame r15 offset = 0
+PASS: interrupt frame r14 offset = 8
+PASS: interrupt frame r13 offset = 16
+PASS: interrupt frame r12 offset = 24
+PASS: interrupt frame r11 offset = 32
+PASS: interrupt frame r10 offset = 40
+PASS: interrupt frame r9 offset = 48
+PASS: interrupt frame r8 offset = 56
+PASS: interrupt frame rdi offset = 64
+PASS: interrupt frame rsi offset = 72
+PASS: interrupt frame rbp offset = 80
+PASS: interrupt frame rbx offset = 88
+PASS: interrupt frame rdx offset = 96
+PASS: interrupt frame rcx offset = 104
+PASS: interrupt frame rax offset = 112
+PASS: interrupt frame vector offset = 120
+PASS: interrupt frame error_code offset = 128
+PASS: interrupt frame rip offset = 136
+PASS: interrupt frame cs offset = 144
+PASS: interrupt frame rflags offset = 152
+PASS: interrupt frame rsp offset = 160
+PASS: interrupt frame ss offset = 168
+PASS: long-mode IRETQ frame includes RSP/SS and totals 176 bytes
+PASS: rejects obsolete/incomplete 160-byte frame contract
+PASS: ISR saves all 15 general-purpose registers in the declared order
+PASS: ISR passes frame using Microsoft x64 ABI alignment and 32-byte shadow space
+PASS: ISR restores the selected frame and returns through IRETQ
+PASS: initial task entry RSP satisfies Microsoft x64 entry alignment
+PASS: synthetic IRETQ frame is 8-byte aligned and ends at resume RSP
+PASS: synthetic return address plus 32-byte shadow area fits exactly
+PASS: initial frame seeds task argument, trampoline RIP, kernel CS, RFLAGS, saved RSP and SS
+PASS: resume validation rejects wrong selector, unsafe flags and non-canonical RIP
+PASS: resume validation bounds-checks full CPL3 frame through stack_top and kernel frame reserve
+PASS: user frame validates kernel-owned CS/SS only; user RIP/RSP/RFLAGS remain user fault state
+PASS: new task frame is validated before it is registered runnable
+PASS: rejected initial frame is diagnosed without dereferencing untrusted frame fields
+PASS: APIC timer and cooperative yield both enter the frame-return scheduler path
+PASS: runtime PASS marker requires both workers to execute and IPC payload verification
+PASS: IPC proof checks exact sender, message type and payload
+NOTE: Static contract checks only; QEMU/OVMF is required to prove CPU context switches.
+PASS: slash glyph has a bounded seven-row bitmap in renderer bit order
+PASS: service registry exposes stable IDs for storage/LARAFS/tmpfs/VFS/diagnostics
+PASS: desktop derives system status from service states
+PASS: system overview displays storage, LARAFS and VFS states
+PASS: SYSTEM READY is shown only in the all-services-running branch
+PASS: scheduler periodic report interval is five seconds at 100 Hz
+PASS: M8.5 changelog entry exists
+PASS: milestone history is kept in one changelog file
+NOTE: Static source checks only; QEMU/OVMF runtime evidence is separate.
+PASS: ISA IRQ1 and IRQ12 have reserved APIC vectors
+PASS: PS/2 controller enables device IRQs only after routes succeed
+PASS: PS/2 IRQ drain is bounded
+PASS: IRQ dispatch drains device bytes then sends LAPIC EOI
+PASS: Input queue uses a bounded SPSC head/tail protocol
+PASS: Polling fallback does not consume IRQ-owned device bytes
+PASS: Desktop task blocks only after checking queue with interrupts disabled
+PASS: desktop does not block when any detected PS/2 device is polling-only
+PASS: PS/2 block policy requires all detected devices to be IRQ routed
+PASS: PS/2 init holds CPU interrupts while enabling routes and drains pending output
+PASS: Scheduler supports blocked and woken tasks
+PASS: Input IRQ wakes desktop task
+PASS: Desktop task ID is bound after scheduler task creation
+NOTE: Source contract only. Actual IRQ routing/wakeup requires QEMU or physical runtime test.
+PASS: kernel CR3 captured before task records receive address space
+PASS: user code/data selectors and CPL3 initial frame
+PASS: user stack follows Microsoft x64 entry alignment
+PASS: ring-3 syscall vector has DPL3
+PASS: per-process root clones only supervisor kernel mappings at the selected slot
+PASS: user PML4 slot is dynamically selected from actual free lower-half entries
+PASS: diagnostic PML4 slot 128 is reserved
+PASS: selected user PML4 slot is reserved against later kernel mapping
+PASS: user code and stack addresses derive from selected slot
+PASS: separate user address spaces and user page mappings
+PASS: user ranges enforce USER/WRITE/EXEC permissions
+PASS: scheduler switches CR3 and updates TSS RSP0
+PASS: syscall ABI provides exit/write/getpid/yield
+PASS: syscall write validates user pointer before copying
+PASS: user exceptions terminate only offending task
+PASS: user demo enters kernel only through INT 0x80
+PASS: two separate ring-3 demo processes created
+PASS: ring-3 demo fails closed without CPU NX
+PASS: ring-3 resume permits interrupt frame to end at kernel stack_top
+PASS: ring-3 resume does not reject user RIP/RSP/RFLAGS before CPL3 return
+PASS: ring-3 regression variants cover yield, loop and zero user RSP
+PASS: scheduler emits one bounded ring-3 timer-preemption acceptance marker
+PASS: GDT defines user code and data descriptors
+NOTE: Static checks only. Ring-3 syscall, isolation, fault recovery and context-switch behaviour require QEMU/OVMF or hardware runtime tests.
+PASS: user code and stack allocations are transient
+PASS: process records track each owned page and mapping
+PASS: process teardown unmaps mappings before freeing owned pages
+PASS: process teardown destroys its address space root
+PASS: process cleanup is retryable and retains flags on failure
+PASS: VMM refuses to destroy active roots
+PASS: VMM checks the user subtree is empty before recursive free
+PASS: VMM frees only the selected user PML4 subtree
+PASS: scheduler only reaps from bootstrap idle context
+PASS: scheduler returns kernel stack only after address-space cleanup
+PASS: task slots are reused after complete resource reclamation
+PASS: guarded stack virtual slot can be reused
+PASS: 1000-cycle stress checks free-page baseline
+PASS: stress worker is only compiled in explicit test builds
+PASS: stress-only assembly path performs one yield then exit
+PASS: QEMU stress runner enables fast-only demo without changing normal variant
+PASS: normal 16-yield demo is preserved
+PASS: process stress diagnostics use real newline escapes
+NOTE: Static checks only. The 1000-cycle reclaim proof requires QEMU runtime.
+PASS: spin-count timeout removed
+PASS: CAP.TO helper used
+PASS: monotonic deadline used for command completion
+PASS: monotonic deadline used for controller ready
+PASS: ready and command waits have independent poll caps
+PASS: invariant TSC remains preferred when available
+PASS: ACPI FADT PM_TMR_BLK and X_PM_TMR_BLK parsed
+PASS: 24/32-bit PM timer fallback is enabled
+PASS: PM timer wraps accumulated from periodic APIC tick
+PASS: PM timer arithmetic has 24-bit wrap and 32-bit width support
+PASS: clock calibrated and cross-checked before NVMe init
+PASS: NVMe init fails closed until clock passes cross-check
+PASS: completion CID validation
+PASS: quarantine revokes PCI bus mastering
+PASS: quarantine pins DMA buffers
+PASS: poisoned queue rejected
+PASS: CAP.TO 500ms units
+PASS: 17 NVMe deadline/quarantine invariants
+PASS: ACPI info exposes PM timer port and counter width
+PASS: FADT flags, not GAS bit_width, determine 24/32-bit counter resolution
+PASS: X_PM_TMR_BLK is a 32-bit System-I/O register access
+PASS: PM timer uses three-read stable sampling
+PASS: PM timer triple sample is wrap-aware and bounded
+PASS: TSC preferred, PM timer fallback
+PASS: normal boot clock gate uses one second
+PASS: long runtime clock test uses fifteen seconds
+PASS: clock gate has monotonic deadline and a hard spin ceiling
+PASS: clock gate never HLTs while waiting for its own timer IRQ
+PASS: NVMe loops include an independent poll-limit failsafe
+PASS: clock must pass accuracy gate before NVMe init
+PASS: APIC timer ticks update clock cross-check and PM wrap accumulator
+PASS: APIC clock port log does not double-prefix 0x
+PASS: ACPI PM timer log does not double-prefix 0x
+PASS: loader API is exposed
+PASS: ELF64 little-endian x86-64 static PIC ET_DYN only
+PASS: program header table bounds checked
+PASS: file and memory sizes checked
+PASS: biased VA overflow and user-slot bounds checked
+PASS: PT_LOAD page ranges may not overlap
+PASS: W^X segments rejected
+PASS: dynamic linking/interpreter and relocation sections rejected
+PASS: entry must belong to file-backed executable segment
+PASS: segment memory is zeroed before file copy
+PASS: stack is mapped RW and separate from executable PT_LOAD
+PASS: all ELF pages have process ownership and rollback
+PASS: ELF parser source included in both builds
+PASS: malformed ELF host tests wired
+PASS: ELF loader runtime smoke is invoked during opted-in boot
+PASS: runtime fixture verifies zeroed BSS
+PASS: QEMU runner requires actual user-mode success marker
+PASS: smoke fixture is not in normal default EFI
+PASS: ELF address space is created before querying user-region base
+PASS: new root ownership flag set before user-region base lookup
+PASS: spawn failures log differentiated reasons
+PASS: scheduler supports 32 task slots for combined test configurations
+PASS: process ownership and VMM roots remain explicitly bounded at 16
+PASS: first-ELF gate skips demo ring-3 creation
+PASS: first-ELF build option requires smoke fixture in Linux and Windows scripts
+PASS: ELF reaper mode calls ELF spawn for warm-up and cycles
+PASS: ELF reaper build is gated on explicit stress option
+PASS: first-process QEMU runner enables first-user-process build
+PASS: ELF reaper QEMU runner requires 1000-cycle ELF marker
+PASS: process capacity is explicitly bounded at 16, matching the VMM root registry
+PASS: boot-process drain counts all used ownership records under IRQ protection
+PASS: boot-process drain is bounded by scheduler ticks and yield watchdog
+PASS: drain completes before stress warm-up spawn
+PASS: warm-up record is gone before free-page baseline is captured
+PASS: runner requires both process-drain and post-warm-up baseline markers
+PASS: runner rejects per-process ELF fixture failure marker
+PASS: ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits
+PASS: docs explicitly describe 16 concurrent user-process slots
+PASS: H1 timeout injection occurs only on I/O queue after doorbell
+PASS: H1 bad-CID injection reaches real completion validation
+PASS: H1 acceptance requires controller quarantine and bus-master revoke
+PASS: H1 tests are invoked in test builds after NVMe initialization
+PASS: H2 can inject IRQ1 route failure
+PASS: H2 can inject IRQ12 route failure
+PASS: H2 F3 event emits a polling fallback marker
+PASS: QEMU runner covers H1 timeout and bad CID
+PASS: H1 runner initializes and observes its clock marker
+PASS: QEMU runner covers H2 all, keyboard-only and mouse-only
+PASS: H2 runner requires injected IRQ route failure markers
+PASS: release gate invokes baseline, ring3, reaper, H1, H2, persistence, first-ELF and ELF-reaper QEMU suites
+PASS: release gate requires dedicated long clock accuracy run
+PASS: GitHub Actions pins Clang/LLD 17.0.6, installs QEMU/OVMF and runs exact release gate
+PASS: LARAFS persistence test writes existing file and restores read-only
+PASS: LARAFS persistence test separates first and second boot markers
+PASS: QEMU persistence runner reuses same disposable disk
+PASS: ELF runner builds smoke as first user process and requires execution marker
+PASS: ELF reaper runner stress-tests 1000 multi-page static ELF processes
+PASS: 19 runtime fault/persistence/ELF gate contracts
+PASS: all QEMU boot suites require normal clock validation; dedicated 15-second clock test is configured
+PASS: NVMe read/write/flush opcodes exist
+PASS: NVMe write API is exposed
+PASS: NVMe remains read-only by default
+PASS: NVMe write permission requires explicit opt-in
+PASS: NVMe command IDs are unique per queue and encoded in CDW0
+PASS: NVMe completion CID, SQID and SQ head are validated
+PASS: NVMe timeout poisons queue and quarantines controller
+PASS: NVMe disables controller and revokes PCI bus mastering on quarantine
+PASS: NVMe uses private persistent DMA transfer buffer
+PASS: DMA validation does not confuse NX with DMA write permission
+PASS: DMA buffers are aligned and bounds checked
+PASS: block API exposes opt-in write and flush
+PASS: block partial writes use read-modify-write
+PASS: block writes issue durable flush
+PASS: host tests cover default-deny and bounded writes
+PASS: LARAFS limits writes to existing file bytes without changing metadata
+PASS: LARAFS reports bounded write mode and tests reject EOF overrun
+NOTE: No NVMe hardware or VM disk write/read/reboot persistence test was performed in this environment.
+PASS: HID boot keyboard parses 6-key reports and modifier transitions
+PASS: HID rollover is rejected without corrupting prior state
+PASS: HID boot mouse reports signed deltas and buttons
+PASS: xHCI TRBs are 16 bytes and ring array is one page
+PASS: xHCI producer ring implements Link TRB and cycle toggle
+PASS: xHCI ring tracks occupancy and rejects full-ring overwrite
+PASS: DHCP parser validates BOOTREPLY, xid, chaddr, cookie and TLV bounds
+PASS: DNS parser validates response ID, compression pointers and A records
+PASS: TCP core validates RST sequence or SYN-SENT acknowledgement
+PASS: TCP core models handshake, FIN and RST transitions
+PASS: USB and network transport host tests exist
+PASS: network service reports parsers ready but packet I/O/TLS disabled
+PASS: USB HID decoded events feed common desktop input queue
+PASS: PS/2 and HID desktop function keys normalize to common codes
+PASS: Desktop HID positive Y follows downward screen coordinates
+NOTE: Parser and ring primitives are tested on host. xHCI controller enumeration, NIC DMA/link, TCP packet I/O and TLS have not been runtime-tested or fully implemented.
+PASS: DMA region validates page count, alignment and address mask
+PASS: DMA fails closed when IOMMU mapping is not implemented
+PASS: DMA verifies identity and writable mapping for every page
+PASS: DMA memory is zeroed and can be released
+PASS: AC97 BDL descriptor is 8 bytes and 32-bit limited
+PASS: AC97 descriptor sample count and IOC are bounded
+PASS: DMA and AC97 BDL have host regression tests
+NOTE: This is DMA allocation and descriptor groundwork. No HDA/AC97 controller has been initialized and no sound DMA has been runtime-tested.
+PASS: source exists: boot/larativa_efi.c
+PASS: source exists: kernel/arch/x86_64/apic.c
+PASS: source exists: kernel/arch/x86_64/descriptor_load.S
+PASS: source exists: kernel/arch/x86_64/gdt.c
+PASS: source exists: kernel/arch/x86_64/idt.c
+PASS: source exists: kernel/arch/x86_64/interrupt_stubs.S
+PASS: source exists: kernel/arch/x86_64/interrupts.c
+PASS: source exists: kernel/arch/x86_64/ioapic.c
+PASS: source exists: kernel/audio/ac97_bdl.c
+PASS: source exists: kernel/audio/audio.c
+PASS: source exists: kernel/audio/mixer.c
+PASS: source exists: kernel/browser/browser.c
+PASS: source exists: kernel/browser/browser_service.c
+PASS: source exists: kernel/bus/pci/pci.c
+PASS: source exists: kernel/diagnostics/hardware.c
+PASS: source exists: kernel/display/gpu.c
+PASS: source exists: kernel/drivers/serial.c
+PASS: source exists: kernel/drivers/storage/nvme.c
+PASS: source exists: kernel/drivers/usb/hid_boot.c
+PASS: source exists: kernel/drivers/usb/xhci_ring.c
+PASS: source exists: kernel/firmware/acpi.c
+PASS: source exists: kernel/fs/larafs.c
+PASS: source exists: kernel/fs/tmpfs.c
+PASS: source exists: kernel/fs/vfs.c
+PASS: source exists: kernel/gui/desktop.c
+PASS: source exists: kernel/gui/graphics.c
+PASS: source exists: kernel/gui/input.c
+PASS: source exists: kernel/gui/ps2.c
+PASS: source exists: kernel/kernel.c
+PASS: source exists: kernel/mm/diagnostics.c
+PASS: source exists: kernel/mm/dma.c
+PASS: source exists: kernel/mm/guarded_stack.c
+PASS: source exists: kernel/mm/phys.c
+PASS: source exists: kernel/mm/protect_image.c
+PASS: source exists: kernel/mm/vmm.c
+PASS: source exists: kernel/net/net.c
+PASS: source exists: kernel/net/transport.c
+PASS: source exists: kernel/net/wifi_core.c
+PASS: source exists: kernel/process/elf64.c
+PASS: source exists: kernel/process/elf_reaper_image.c
+PASS: source exists: kernel/process/elf_smoke_image.c
+PASS: source exists: kernel/process/process.c
+PASS: source exists: kernel/process/user_demo.S
+PASS: source exists: kernel/sched/scheduler.c
+PASS: source exists: kernel/services/service.c
+PASS: source exists: kernel/storage/block.c
+PASS: source exists: kernel/syscall/syscall.c
+Linux source count: 47
+Windows source count: 47
+PASS: build.sh and build.ps1 source lists match
+PASS: Linux and Windows EFI links request reproducible PE timestamps (/Brepro)
+PASS: Linux and Windows builds expose the same reaper stress flag and toolchain manifest
+PASS: optional ELF runtime fixture is gated consistently in Linux and Windows builds
+PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode
+PASS: Linux and Windows toolchain manifests identify project version 0.10.2
+PASS: Linux and Windows builds expose first-process and ELF-reaper stress configurations
+PASS: LARAFS mount, lookup, read, read-only default, bounded in-place write, EOF overrun rejection and corrupt-inode rejection
+Created disposable LARAFS v1 image: /tmp/tmp.h3rgy9mALP/LARAFS_TEST_IMAGE.img
+  size: 2,097,152 bytes; blocks: 512; block size: 4096
+  contents: /README.txt; image is intended for isolated VM testing only
+PASS: Python-generated disposable LARAFS image mounts and README.txt reads through kernel parser
+PASS: LARAFS host persistence phase 1 wrote marker and saved image
+PASS: LARAFS host persistence marker survived a separate process/image reload
+PASS: tmpfs create, mkdir, write, read, list, non-empty-directory guard and unlink
+PASS: VFS /tmp routing, root mount listing, RAM CRUD and persistent-path write denial
+PASS: block service aligned DMA bounce, cross-sector reads, explicit write gate, RMW writes, flush and bounds
+PASS: DMA contiguous allocation, page alignment, zeroing, identity mapping validation, IOMMU fail-closed and release
+PASS: USB HID boot reports, modifier transitions, rollover protection, signed mouse deltas, xHCI TRB ring wrap and cycle toggle
+PASS: AC97 BDL layout, 32-bit DMA bounds, sample counts, IOC final descriptor and invalid inputs
+PASS: DHCP option bounds, DNS A response/compression safety, TCP handshake/close/RST state transitions
+PASS: graphics mode validation, pixel formats, clipping, alpha blend, and text rasterization
+PASS: set-1/USB HID keyboard input, PS/2/USB mouse queue integration, bounds, SPSC pending state and overflow
+PASS: NVMe CID validation, CAP.TO conversion, wrap-safe deadlines and stalled-clock poll limits
+PASS: Ethernet/ARP/IPv4/UDP parser bounds, checksums and malformed packets
+PASS: 802.11 beacon/probe-response parser and information-element bounds
+PASS: stereo S16 mixer gain, null stream and saturation
+PASS: HTML subset, URL validation and HTTP response header parser
+All M8 host tests passed.
+PASS: ACPI PM timer arithmetic and synthetic FADT decode tests
+PASS: ACPI info exposes PM timer port and counter width
+PASS: FADT flags, not GAS bit_width, determine 24/32-bit counter resolution
+PASS: X_PM_TMR_BLK is a 32-bit System-I/O register access
+PASS: PM timer uses three-read stable sampling
+PASS: PM timer triple sample is wrap-aware and bounded
+PASS: TSC preferred, PM timer fallback
+PASS: normal boot clock gate uses one second
+PASS: long runtime clock test uses fifteen seconds
+PASS: clock gate has monotonic deadline and a hard spin ceiling
+PASS: clock gate never HLTs while waiting for its own timer IRQ
+PASS: NVMe loops include an independent poll-limit failsafe
+PASS: clock must pass accuracy gate before NVMe init
+PASS: APIC timer ticks update clock cross-check and PM wrap accumulator
+PASS: APIC clock port log does not double-prefix 0x
+PASS: ACPI PM timer log does not double-prefix 0x
+PASS: Linux build rejects fast demo outside process-reaper stress mode
+PASS: Windows build rejects fast demo outside process-reaper stress mode
+PASS: Assembly rejects fast demo outside stress mode
+PASS: normal user demo preserves 16 cooperative yields
+PASS: user PML4 slot selection skips firmware-owned entries and diagnostic slot 128
+PASS: static PIC ELF64 ET_DYN parser validates bounds, overflow, page ownership, W^X, relocations and dynamic features.
+PASS: clock validation boot/test windows and monotonic watchdog bounds.
+Generated /mnt/data/larativa_0_10_2_work/repo/source/kernel/process/elf_smoke_image.c (8200 bytes, code=82 bytes)
+PASS: generated ELF64 runtime fixture is valid PIC ET_DYN with RX text, RW data, two BSS pages and BSS-checking code.
+Generated /mnt/data/larativa_0_10_2_work/repo/source/kernel/process/elf_reaper_image.c (8200 bytes; code=200 bytes; RX + RW/BSS=2 pages)
+PASS: ELF reaper fixture parses as RX + two-page RW/BSS and embeds per-process initialized-data/BSS failure checks.
+PASS: ELF address space is created before querying user-region base
+PASS: new root ownership flag set before user-region base lookup
+PASS: spawn failures log differentiated reasons
+PASS: scheduler supports 32 task slots for combined test configurations
+PASS: process ownership and VMM roots remain explicitly bounded at 16
+PASS: first-ELF gate skips demo ring-3 creation
+PASS: first-ELF build option requires smoke fixture in Linux and Windows scripts
+PASS: ELF reaper mode calls ELF spawn for warm-up and cycles
+PASS: ELF reaper build is gated on explicit stress option
+PASS: first-process QEMU runner enables first-user-process build
+PASS: ELF reaper QEMU runner requires 1000-cycle ELF marker

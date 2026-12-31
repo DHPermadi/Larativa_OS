@@ -30,6 +30,8 @@ checks = {
         stress.index("count_used_process_records() != 0u") < stress.index("larativa_phys_get_stats(&baseline)"),
     "runner requires both process-drain and post-warm-up baseline markers":
         "[REAPER] Boot process records drained before warm-up;" in runner and "[REAPER] Baseline captured after boot drain and warm-up reap;" in runner,
+    "runner can boot the exact packaged stress EFI without silently rebuilding it":
+        'if [[ -n "${ELF_REAPER_EFI:-}" ]]; then' in runner and 'Using supplied ELF reaper EFI candidate:' in runner,
     "runner rejects per-process ELF fixture failure marker": "ELF-REAPER-FAIL" in runner and "PROC-FAULT" in runner,
     "ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits":
         all(token in generator for token in ("DATA_FIRST_DWORD_VA", "DATA_SECOND_DWORD_VA", "BSS_FIRST_QWORD_VA", "BSS_LAST_QWORD_VA", "emit_store_qword_imm32_rip", "SYS"))

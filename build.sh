@@ -153,7 +153,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.3"
+  echo "project-version: 0.10.4"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"

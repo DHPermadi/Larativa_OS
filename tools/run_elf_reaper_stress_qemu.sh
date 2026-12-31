@@ -35,6 +35,12 @@ timeout --signal=TERM --kill-after=4s "${RUN_SECONDS}s" "$QEMU" \
 QEMU_STATUS=$?
 set -e
 require_marker() { local marker="$1" label="$2"; if ! grep -Fq "$marker" "$SERIAL" 2>/dev/null; then echo "FAIL: $label marker missing (QEMU status $QEMU_STATUS)." >&2; tail -180 "$SERIAL" >&2 || true; cat "$QLOG" >&2 || true; exit 1; fi; }
+CLOCK_ATTEMPT_COUNT="$(grep -Ec '^\[CLOCK-CHECK\] attempt=[0-9]+/3 source=' "$SERIAL" || true)"
+if [[ "$CLOCK_ATTEMPT_COUNT" -lt 1 || "$CLOCK_ATTEMPT_COUNT" -gt 3 ]]; then
+  echo "FAIL: expected 1-3 clock attempt measurement lines, found $CLOCK_ATTEMPT_COUNT." >&2
+  tail -180 "$SERIAL" >&2 || true
+  exit 1
+fi
 require_marker '[PASS] Clock accuracy gate: monotonic source agrees with calibrated LAPIC within 5 percent.' 'clock gate'
 require_marker '[REAPER] Boot process records drained before warm-up;' 'boot-process drain'
 require_marker '[REAPER] Boot scheduler task resources drained; pending_boot_tasks=0;' 'boot scheduler task-resource drain'

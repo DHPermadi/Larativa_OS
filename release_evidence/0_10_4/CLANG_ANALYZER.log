@@ -1,0 +1,8 @@
+LARATIVA OS M9-M14 Clang Static Analyzer
+clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)
+Target: x86_64-pc-win32-coff (freestanding, per-translation-unit analysis)
+PASS: kernel/arch/x86_64/apic.c
+PASS: kernel/arch/x86_64/interrupts.c
+PASS: kernel/firmware/acpi.c
+PASS: kernel/gui/input.c
+PASS: kernel/gui/ps2.c

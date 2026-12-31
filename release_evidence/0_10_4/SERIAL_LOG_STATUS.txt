@@ -1,0 +1,2 @@
+NOT RUN — no serial log exists.
+Reason: qemu-system-x86_64 was unavailable before VM launch for all three Task 1 attempts (exit code 2). No synthetic or placeholder serial output was created.

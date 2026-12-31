@@ -1,0 +1,19 @@
+PASS: ACPI info exposes PM timer port and counter width
+PASS: FADT flags, not GAS bit_width, determine 24/32-bit counter resolution
+PASS: X_PM_TMR_BLK is a 32-bit System-I/O register access
+PASS: PM timer uses three-read stable sampling
+PASS: PM timer triple sample is wrap-aware and bounded
+PASS: TSC preferred, PM timer fallback
+PASS: clock gate retries up to three independent measurements
+PASS: 15-second clock QEMU runner allows time for three independent attempts
+PASS: every clock attempt logs its ordinal, measurement and outcome
+PASS: NVMe is disabled only after all clock attempts are exhausted
+PASS: normal boot clock gate uses one second per attempt
+PASS: long runtime clock test uses fifteen seconds
+PASS: clock gate has monotonic deadline and a hard spin ceiling
+PASS: clock gate never HLTs while waiting for its own timer IRQ
+PASS: NVMe loops include an independent poll-limit failsafe
+PASS: clock must pass accuracy gate before NVMe init
+PASS: APIC timer ticks update clock cross-check and PM wrap accumulator
+PASS: APIC clock port log does not double-prefix 0x
+PASS: ACPI PM timer log does not double-prefix 0x

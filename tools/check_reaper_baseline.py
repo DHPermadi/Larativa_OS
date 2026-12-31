@@ -9,8 +9,9 @@ scheduler = read("kernel/sched/scheduler.c")
 header = read("kernel/sched/scheduler.h")
 kernel = read("kernel/kernel.c")
 runner = read("tools/run_elf_reaper_stress_qemu.sh")
+release_gate = read("tools/validate_release_0_10.sh")
 README = read("README_ID.md")
-RELEASE = read("docs/RELEASE_0_10_3.md")
+RELEASE = read("docs/RELEASE_0_10_4.md")
 generator = read("tools/generate_elf_reaper_image.py")
 host_test = read("tests/test_elf64_reaper_image_host.c")
 
@@ -54,6 +55,7 @@ checks = {
     "runner can boot the exact packaged stress EFI without silently rebuilding it":
         'if [[ -n "${ELF_REAPER_EFI:-}" ]]; then' in runner and 'Using supplied ELF reaper EFI candidate:' in runner,
     "runner rejects per-process ELF fixture failure marker": "ELF-REAPER-FAIL" in runner and "PROC-FAULT" in runner,
+    "release gate performs three separate Task 1 QEMU stress runs": "for run in 1 2 3; do" in release_gate and release_gate.count("bash tools/run_elf_reaper_stress_qemu.sh") == 1,
     "ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits":
         all(token in generator for token in ("DATA_FIRST_DWORD_VA", "DATA_SECOND_DWORD_VA", "BSS_FIRST_QWORD_VA", "BSS_LAST_QWORD_VA", "emit_store_qword_imm32_rip", "SYS"))
         and "[ELF-REAPER-FAIL]" in host_test,

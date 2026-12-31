@@ -1,17 +1,17 @@
-# LARATIVA OS — Current Status (Prototype 0.10.3)
+# LARATIVA OS — Current Status (Prototype 0.10.4)
 
-Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Tidak ada hasil runtime 0.10.3 yang diklaim tanpa log dari exact source commit dan exact EFI.
+Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Tidak ada hasil runtime 0.10.4 yang diklaim tanpa log dari exact source commit dan exact EFI.
 
 | Area | Source/host/static status | Runtime status / batas |
 |---|---|---|
-| UEFI/kernel entry | Clang/LLD EFI build PASS; default/first-ELF/ELF-reaper configurations compile | QEMU/OVMF tidak tersedia di workspace ini; boot 0.10.3 belum dijalankan di sini |
+| UEFI/kernel entry | Clang/LLD EFI build PASS; default/first-ELF/ELF-reaper configurations compile | QEMU/OVMF tidak tersedia di workspace ini; boot 0.10.4 belum dijalankan di sini |
 | M2–M3 descriptors/memory | GDT/TSS/IDT, allocator, VMM, mapping teardown dan guarded stack source/static PASS | Runtime memory/fault tests pending |
-| M4 scheduler/IPC | 176-byte long-mode IRETQ frame; scheduler capacity 32 total slots (16 concurrent user processes maximum); source checks PASS | Exact 0.10.3 scheduler/IPC runtime pending |
-| M5 ACPI/APIC/NVMe | FADT TMR_VAL_EXT width decode, PM timer fallback, triple sample, wrap-aware arithmetic, one-second normal boot and 15-second dedicated LAPIC cross-check, bounded NVMe waits, CID/quarantine host/static PASS | QEMU TCG clock and H1 fault-injection gates pending for exact 0.10.3; hardware belum diuji |
+| M4 scheduler/IPC | 176-byte long-mode IRETQ frame; scheduler capacity 32 total slots (16 concurrent user processes maximum); source checks PASS | Exact 0.10.4 scheduler/IPC runtime pending |
+| M5 ACPI/APIC/NVMe | FADT TMR_VAL_EXT width decode, PM timer fallback, triple sample, wrap-aware arithmetic, one-second normal boot and 15-second dedicated LAPIC cross-check (up to three independent attempts), bounded NVMe waits, CID/quarantine host/static PASS | QEMU TCG clock and H1 fault-injection gates pending for exact 0.10.4; hardware belum diuji |
 | M6 filesystem | LaraFS mount/read, bounded in-place write, block RMW/flush, host image persistence PASS | QEMU NVMe two-boot persistence pending; no journal/COW or power-loss recovery |
-| M7/M8.5 desktop | GOP/software rendering, service-state UI, slash glyph regression PASS | Exact 0.10.3 desktop runtime pending; no GPU acceleration |
+| M7/M8.5 desktop | GOP/software rendering, service-state UI, slash glyph regression PASS | Exact 0.10.4 desktop runtime pending; no GPU acceleration |
 | M9 input | PS/2 IRQ1/IRQ12 via I/O APIC, event queue/wake and polling fallback source checks PASS | H2 QEMU IRQ injection pending |
-| M10 user mode | Ring-3 demos, CR3/TSS, syscall, pointer validation, NX fail-closed, process ownership/reaper, bounded static PIC ELF64 ET_DYN loader; first-process ordering and ELF reaper stress source/host contracts PASS | First ELF without prior demo and 1,000 multi-page ELF reaper QEMU gates pending for exact 0.10.3 commit; baseline now waits for both process ownership records and pre-stress scheduler task resources to be fully reaped |
+| M10 user mode | Ring-3 demos, CR3/TSS, syscall, pointer validation, NX fail-closed, process ownership/reaper, bounded static PIC ELF64 ET_DYN loader; first-process ordering and ELF reaper stress source/host contracts PASS | First ELF without prior demo and 1,000 multi-page ELF reaper QEMU gates pending for exact 0.10.4 commit; baseline now waits for both process ownership records and pre-stress scheduler task resources to be fully reaped |
 | M11 storage | NVMe CID/quarantine, deadline clock and CAP.TO, opt-in write/flush, bounded LaraFS writes | H1 fault injection and two-boot persistence QEMU gates pending; journal/recovery absent |
 | M12 USB | HID boot parser, software xHCI transfer ring, desktop event adapter host tests PASS | No xHCI controller bring-up, enumeration, event ring, IRQ or hotplug |
 | M13 network | DHCP/DNS parsers and limited TCP state host tests PASS | No NIC RX/TX driver, full TCP, TLS or HTTPS |
@@ -28,8 +28,8 @@ Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan
 ## Workspace verification
 
 - `bash tests/run_host_tests.sh`: PASS, including the generated multi-page ELF reaper fixture and first-process source contracts.
-- `bash tools/validate.sh`: all source/static checks and host tests emitted PASS markers, but this combined invocation exceeded the workspace command limit before returning; `bash tests/run_host_tests.sh` completed PASS when run independently.
-- `bash tools/analyze_m9_m14.sh`: PASS, 19 translation units, no diagnostics.
+- `bash tools/validate.sh`: combined invocation exceeded the workspace command limit before returning; focused source/static checks and `bash tests/run_host_tests.sh` completed PASS when run independently.
+- `clang --analyze` for the changed `kernel/arch/x86_64/apic.c`: PASS. Full `bash tools/analyze_m9_m14.sh` was attempted but timed out after five translation units; aggregate result is INCOMPLETE.
 - `bash build.sh`: default EFI build PASS. Also compiled the first-user-process ELF smoke build and the combined ELF-reaper stress build.
 - `python3 tools/check_build_source_parity.py`: 47/47 C/ASM source paths match between Linux and Windows build scripts. This is source-list parity, not proof of PowerShell execution.
 - `bash tools/run_elf64_loader_qemu.sh`: attempted; exits 2 because `qemu-system-x86_64` is not installed. This runner now builds the ELF as the first user process.
@@ -42,7 +42,7 @@ The exact-commit QEMU+OVMF release gate is `bash tools/validate_release_0_10.sh`
 
 NVMe write tests must use disposable virtual disks only. LaraFS v1 has no journal/COW, metadata transactions or power-loss recovery; clean two-boot persistence does not prove crash consistency. Hardware, SMP, IOMMU hardware mapping, power-failure recovery, and Windows PowerShell execution remain untested.
 
-## Prototype 0.10.3 — Complete boot-task drain before ELF reaper baseline
+## Inherited Prototype 0.10.3 — Complete boot-task drain before ELF reaper baseline
 
 - Wait for all boot-created ownership records to clear.
 - Wait for each pre-stress user/dead/reaping scheduler task to be fully reaped and its slot to return to `TASK_UNUSED`.
@@ -57,3 +57,13 @@ NVMe write tests must use disposable virtual disks only. LaraFS v1 has no journa
 - Each stress ELF checks initialized RW bytes, zeroed BSS on both pages, writes/readbacks, and persistence across a syscall yield before exiting. The QEMU runner rejects the per-process `[ELF-REAPER-FAIL]` marker.
 - Concurrent user-process capacity is intentionally 16 (process ownership records and VMM roots). The scheduler has 32 total task slots, including kernel/desktop tasks.
 - Runtime QEMU/OVMF must be rerun on the exact final commit; no runtime PASS is claimed from this workspace.
+
+
+## Prototype 0.10.4 — Clock validation retries for Task 1
+
+- The normal one-second clock/LAPIC comparison is performed in up to three independent attempts.
+- A failed sample is logged with attempt ordinal, source, elapsed time, LAPIC tick count, expected time, spin count, result, and reason.
+- NVMe remains eligible only after one attempt passes; it remains disabled if all three attempts fail.
+- Every attempt retains both the monotonic deadline and hard spin-count watchdog.
+- This release changes Task 1 clock-gate behavior only; Task 2 and later tasks remain unstarted.
+- Local workspace QEMU/OVMF runtime is NOT RUN; three consecutive QEMU stress passes remain required.

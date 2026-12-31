@@ -1,0 +1,5 @@
+Generated /mnt/data/larativa_task1_0_10_3_clone/kernel/process/elf_smoke_image.c (8200 bytes, code=82 bytes)
+Generated /mnt/data/larativa_task1_0_10_3_clone/kernel/process/elf_reaper_image.c (8200 bytes; code=200 bytes; RX + RW/BSS=2 pages)
+Built: /mnt/data/larativa_task1_0_10_3_clone/build/BOOTX64.EFI
+Built M9-M14 foundations; ring-3 demo variant=1 (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate.
+Runtime validation still requires a UEFI VM (QEMU + OVMF).

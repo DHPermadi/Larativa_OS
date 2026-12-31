@@ -7,6 +7,7 @@ header = (root / "kernel/firmware/acpi.h").read_text()
 contract = (root / "kernel/firmware/acpi_pm_timer_contract.h").read_text()
 irq = (root / "kernel/arch/x86_64/interrupts.c").read_text()
 clock_contract = (root / "kernel/arch/x86_64/clock_validation_contract.h").read_text()
+clock_runner = (root / "tools/run_clock_accuracy_qemu.sh").read_text()
 nvme = (root / "kernel/drivers/storage/nvme.c").read_text()
 kernel = (root / "kernel/kernel.c").read_text()
 checks = {
@@ -16,7 +17,11 @@ checks = {
     "PM timer uses three-read stable sampling": "read_pm_timer_stable" in apic and all(x in apic for x in ("first = larativa_in32", "second = larativa_in32", "third = larativa_in32")),
     "PM timer triple sample is wrap-aware and bounded": "larativa_acpi_pm_timer_stable_sample" in contract and "LARATIVA_ACPI_PM_TIMER_MAX_SAMPLE_DELTA" in contract,
     "TSC preferred, PM timer fallback": "calibrate_invariant_tsc()" in apic and "configure_acpi_pm_timer()" in apic,
-    "normal boot clock gate uses one second": "LARATIVA_CLOCK_VALIDATION_REQUIRED_TICKS 100ULL" in clock_contract,
+    "clock gate retries up to three independent measurements": "LARATIVA_CLOCK_VALIDATION_MAX_ATTEMPTS 3u" in clock_contract and "for (attempt = 1u; attempt <= LARATIVA_CLOCK_VALIDATION_MAX_ATTEMPTS; ++attempt)" in apic and "LARATIVA_CLOCK_ATTEMPT_RETRY" in apic,
+    "15-second clock QEMU runner allows time for three independent attempts": 'CLOCK_QEMU_RUN_SECONDS:-75' in clock_runner and "CLOCK_ATTEMPT_COUNT" in clock_runner,
+    "every clock attempt logs its ordinal, measurement and outcome": "[CLOCK-CHECK] attempt=" in apic and "result=" in apic and "elapsed_us=" in apic and "lapic_ticks=" in apic,
+    "NVMe is disabled only after all clock attempts are exhausted": "Clock accuracy gate failed after all three attempts; NVMe disabled." in apic and "g_clock_ready = false" in apic[apic.find("bool larativa_clock_validate_against_lapic"):apic.find("bool larativa_lapic_uses_x2apic")],
+    "normal boot clock gate uses one second per attempt": "LARATIVA_CLOCK_VALIDATION_REQUIRED_TICKS 100ULL" in clock_contract,
     "long runtime clock test uses fifteen seconds": "LARATIVA_CLOCK_VALIDATION_REQUIRED_TICKS 1500ULL" in clock_contract,
     "clock gate has monotonic deadline and a hard spin ceiling": "LARATIVA_CLOCK_VALIDATION_MAX_SPINS" in apic and "LARATIVA_CLOCK_VALIDATION_MAX_ELAPSED_US" in apic,
     "clock gate never HLTs while waiting for its own timer IRQ": "larativa_hlt()" not in apic[apic.find("bool larativa_clock_validate_against_lapic"):apic.find("bool larativa_lapic_uses_x2apic")],

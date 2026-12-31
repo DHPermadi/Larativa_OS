@@ -1,0 +1,3 @@
+PASS: bash -n tools/run_elf_reaper_stress_qemu.sh
+PASS: bash -n tools/run_clock_accuracy_qemu.sh
+PASS: bash -n tools/validate_release_0_10.sh

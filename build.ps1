@@ -144,7 +144,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.3',
+    'project-version: 0.10.4',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',

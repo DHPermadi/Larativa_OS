@@ -1,10 +1,16 @@
-# LARATIVA OS — Prototype 0.10.3 (ELF Reaper Scheduler-Task Drain)
+# LARATIVA OS — Prototype 0.10.4 (Clock Gate Retry for ELF Reaper Task 1)
 
-LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.3 memperkuat gate ELF reaper stress: baseline menunggu ownership record proses dan task scheduler boot yang masih memiliki resource sampai proses reaper menyelesaikan seluruh cleanup. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal kini sekitar satu detik; pengujian akurasi khusus tetap memakai 1.500 tick (~15 detik).
+LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.4 memperkuat clock trust gate untuk Task 1 ELF reaper stress: baseline menunggu ownership record proses dan task scheduler boot yang masih memiliki resource sampai proses reaper menyelesaikan seluruh cleanup. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal tetap sekitar satu detik per percobaan; satu jendela pengukuran yang meleset dapat dicoba ulang hingga tiga percobaan independen. Tiap percobaan dicatat ke serial log dan setiap percobaan tetap dibatasi deadline serta spin watchdog. Jika ketiganya gagal, clock ditandai tidak tepercaya dan NVMe tetap dinonaktifkan; satu hasil retry tidak pernah melonggarkan toleransi ±5%.
 
-**Status rilis:** clean build, host tests, source/static validators, build-source parity, dan Clang Static Analyzer lulus pada workspace ini. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader 0.10.3 dan stress reaper runtime masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
+**Status rilis:** clean build, host tests, clock/reaper/source validators, build-source parity, dan targeted Clang Static Analyzer untuk `apic.c` lulus pada workspace ini. Agregat analyzer 19 translation units belum selesai karena timeout workspace. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader dan tiga kali stress reaper runtime 0.10.4 masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
 
-## Perubahan utama 0.10.3
+## Perubahan utama 0.10.4
+
+- **Clock gate retries:** normal boot runs up to three independent 100-tick comparisons against the calibrated LAPIC. A transient out-of-tolerance sample is logged as `RETRY`; NVMe is disabled only after the third failed attempt.
+- **Per-attempt diagnostics:** each window logs attempt number, clock source, elapsed microseconds, LAPIC ticks, expected microseconds, spin count, result, and failure reason.
+- **Fail-closed remains:** every attempt has its own monotonic deadline and hard spin ceiling. A missing/stopped clock or a persistently inaccurate source still disables NVMe after three attempts.
+- **Task 1 only:** no later task in the user's ten-task queue is included. Runtime acceptance still requires three successful QEMU+OVMF stress runs on the exact commit and EFI.
+
 
 - **Complete boot-process drain:** sebelum warm-up dan baseline, stress worker menunggu ownership record kosong serta semua user/dead/reaping task yang dibuat sebelum stress task telah benar-benar kembali ke `TASK_UNUSED` setelah stack dan address space dibebaskan. Batas tick dan yield watchdog tetap aktif.
 - **Exact boot-task boundary:** task ID stress saat ini menjadi batas eksklusif; semua proses boot dibuat lebih awal di `kernel.c`, sehingga masuk ke pemeriksaan drain.
@@ -51,7 +57,7 @@ LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis U
 
 ## Validasi di workspace ini
 
-`bash build.sh`, `bash tests/run_host_tests.sh`, `bash tools/analyze_m9_m14.sh`, dan semua checker source/static dijalankan. `tools/validate.sh` menjalankan kelompok yang sama dalam satu alur, tetapi pada workspace ini invokasi gabungan mencapai batas waktu saat fase host tests; host suite yang dijalankan terpisah selesai PASS. Host tests mencakup malformed ELF64, valid ELF smoke/reaper fixtures, first-process ordering contracts, process-spawn diagnostics, scheduler capacity, synthetic ACPI FADT, PM timer 24/32-bit arithmetic, LaraFS host persistence, NVMe deadline contracts, dan M9–M14 parser/structure tests. Validator gabungan pernah mencapai timeout ketika analyzer dijalankan setelah host tests; log status memisahkan hasil per kelompok.
+`bash build.sh`, `bash tests/run_host_tests.sh`, targeted `clang --analyze kernel/arch/x86_64/apic.c`, dan semua checker source/static dijalankan. Agregat `bash tools/analyze_m9_m14.sh` sempat melaporkan lima translation units PASS, lalu timeout sebelum hasil akhir 19 unit. `tools/validate.sh` juga mencapai batas waktu dalam invokasi gabungan; host suite yang dijalankan terpisah selesai PASS. Host tests mencakup malformed ELF64, valid ELF smoke/reaper fixtures, first-process ordering contracts, process-spawn diagnostics, scheduler capacity, synthetic ACPI FADT, PM timer 24/32-bit arithmetic, LaraFS host persistence, NVMe deadline contracts, dan M9–M14 parser/structure tests. Validator gabungan pernah mencapai timeout ketika analyzer dijalankan setelah host tests; log status memisahkan hasil per kelompok.
 
 `build/TOOLCHAIN.txt` mencatat Clang 17.0.0 dan LLD 17.0.0 untuk build ini. Dua clean build Linux dengan toolchain/input sama harus menghasilkan EFI hash yang sama setelah `/Brepro`. Ini tidak menyatakan hash dari toolchain lain akan identik. Windows PowerShell build belum dijalankan di workspace ini.
 
@@ -89,4 +95,4 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Riwayat
 
-Riwayat milestone 0.8.5 sampai 0.10.3 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_3.md`](docs/RELEASE_0_10_3.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+Riwayat milestone 0.8.5 sampai 0.10.4 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_4.md`](docs/RELEASE_0_10_4.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).

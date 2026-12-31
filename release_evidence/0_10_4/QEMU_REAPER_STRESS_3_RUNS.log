@@ -1,0 +1,12 @@
+=== Task 1 QEMU run 1/3 ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN; qemu-system-x86_64 missing before boot
+=== Task 1 QEMU run 2/3 ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN; qemu-system-x86_64 missing before boot
+=== Task 1 QEMU run 3/3 ===
+ERROR: qemu-system-x86_64 is not installed or not in PATH.
+exit_code=2
+result=NOT RUN; qemu-system-x86_64 missing before boot

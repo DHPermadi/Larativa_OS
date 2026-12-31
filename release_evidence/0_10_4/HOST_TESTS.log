@@ -1,0 +1,77 @@
+PASS: LARAFS mount, lookup, read, read-only default, bounded in-place write, EOF overrun rejection and corrupt-inode rejection
+Created disposable LARAFS v1 image: /tmp/tmp.4rEuKz6rKc/LARAFS_TEST_IMAGE.img
+  size: 2,097,152 bytes; blocks: 512; block size: 4096
+  contents: /README.txt; image is intended for isolated VM testing only
+PASS: Python-generated disposable LARAFS image mounts and README.txt reads through kernel parser
+PASS: LARAFS host persistence phase 1 wrote marker and saved image
+PASS: LARAFS host persistence marker survived a separate process/image reload
+PASS: tmpfs create, mkdir, write, read, list, non-empty-directory guard and unlink
+PASS: VFS /tmp routing, root mount listing, RAM CRUD and persistent-path write denial
+PASS: block service aligned DMA bounce, cross-sector reads, explicit write gate, RMW writes, flush and bounds
+PASS: DMA contiguous allocation, page alignment, zeroing, identity mapping validation, IOMMU fail-closed and release
+PASS: USB HID boot reports, modifier transitions, rollover protection, signed mouse deltas, xHCI TRB ring wrap and cycle toggle
+PASS: AC97 BDL layout, 32-bit DMA bounds, sample counts, IOC final descriptor and invalid inputs
+PASS: DHCP option bounds, DNS A response/compression safety, TCP handshake/close/RST state transitions
+PASS: graphics mode validation, pixel formats, clipping, alpha blend, and text rasterization
+PASS: set-1/USB HID keyboard input, PS/2/USB mouse queue integration, bounds, SPSC pending state and overflow
+PASS: NVMe CID validation, CAP.TO conversion, wrap-safe deadlines and stalled-clock poll limits
+PASS: Ethernet/ARP/IPv4/UDP parser bounds, checksums and malformed packets
+PASS: 802.11 beacon/probe-response parser and information-element bounds
+PASS: stereo S16 mixer gain, null stream and saturation
+PASS: HTML subset, URL validation and HTTP response header parser
+All M8 host tests passed.
+PASS: ACPI PM timer arithmetic and synthetic FADT decode tests
+PASS: ACPI info exposes PM timer port and counter width
+PASS: FADT flags, not GAS bit_width, determine 24/32-bit counter resolution
+PASS: X_PM_TMR_BLK is a 32-bit System-I/O register access
+PASS: PM timer uses three-read stable sampling
+PASS: PM timer triple sample is wrap-aware and bounded
+PASS: TSC preferred, PM timer fallback
+PASS: clock gate retries up to three independent measurements
+PASS: 15-second clock QEMU runner allows time for three independent attempts
+PASS: every clock attempt logs its ordinal, measurement and outcome
+PASS: NVMe is disabled only after all clock attempts are exhausted
+PASS: normal boot clock gate uses one second per attempt
+PASS: long runtime clock test uses fifteen seconds
+PASS: clock gate has monotonic deadline and a hard spin ceiling
+PASS: clock gate never HLTs while waiting for its own timer IRQ
+PASS: NVMe loops include an independent poll-limit failsafe
+PASS: clock must pass accuracy gate before NVMe init
+PASS: APIC timer ticks update clock cross-check and PM wrap accumulator
+PASS: APIC clock port log does not double-prefix 0x
+PASS: ACPI PM timer log does not double-prefix 0x
+PASS: Linux build rejects fast demo outside process-reaper stress mode
+PASS: Windows build rejects fast demo outside process-reaper stress mode
+PASS: Assembly rejects fast demo outside stress mode
+PASS: normal user demo preserves 16 cooperative yields
+PASS: user PML4 slot selection skips firmware-owned entries and diagnostic slot 128
+PASS: static PIC ELF64 ET_DYN parser validates bounds, overflow, page ownership, W^X, relocations and dynamic features.
+PASS: clock validation retry policy, boot/test windows and monotonic watchdog bounds.
+Generated /mnt/data/larativa_task1_0_10_3_clone/kernel/process/elf_smoke_image.c (8200 bytes, code=82 bytes)
+PASS: generated ELF64 runtime fixture is valid PIC ET_DYN with RX text, RW data, two BSS pages and BSS-checking code.
+Generated /mnt/data/larativa_task1_0_10_3_clone/kernel/process/elf_reaper_image.c (8200 bytes; code=200 bytes; RX + RW/BSS=2 pages)
+PASS: ELF reaper fixture parses as RX + two-page RW/BSS and embeds per-process initialized-data/BSS failure checks.
+PASS: ELF address space is created before querying user-region base
+PASS: new root ownership flag set before user-region base lookup
+PASS: spawn failures log differentiated reasons
+PASS: scheduler supports 32 task slots for combined test configurations
+PASS: process ownership and VMM roots remain explicitly bounded at 16
+PASS: first-ELF gate skips demo ring-3 creation
+PASS: first-ELF build option requires smoke fixture in Linux and Windows scripts
+PASS: ELF reaper mode calls ELF spawn for warm-up and cycles
+PASS: ELF reaper build is gated on explicit stress option
+PASS: first-process QEMU runner enables first-user-process build
+PASS: ELF reaper QEMU runner requires 1000-cycle ELF marker
+PASS: process capacity is explicitly bounded at 16, matching the VMM root registry
+PASS: boot-process drain counts all used ownership records under IRQ protection
+PASS: boot-process drain includes scheduler task records until TASK_UNUSED/reap completion
+PASS: boot user tasks are created before the stress task and therefore below its ID cutoff
+PASS: boot-process drain is bounded by scheduler ticks and yield watchdog
+PASS: drain completes before stress warm-up spawn
+PASS: warm-up record is gone before free-page baseline is captured
+PASS: runner requires process-record, scheduler-resource and post-warm-up baseline markers
+PASS: runner can boot the exact packaged stress EFI without silently rebuilding it
+PASS: runner rejects per-process ELF fixture failure marker
+PASS: release gate performs three separate Task 1 QEMU stress runs
+PASS: ELF stress fixture checks initialized RW, first/last BSS, writes, yield and exits
+PASS: docs explicitly describe 16 concurrent user-process slots

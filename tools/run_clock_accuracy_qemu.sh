@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 QEMU="${QEMU:-qemu-system-x86_64}"
-RUN_SECONDS="${CLOCK_QEMU_RUN_SECONDS:-35}"
+RUN_SECONDS="${CLOCK_QEMU_RUN_SECONDS:-75}"
 if ! command -v "$QEMU" >/dev/null 2>&1; then echo "ERROR: $QEMU is not installed or not in PATH." >&2; exit 2; fi
 find_first() { for candidate in "$@"; do if [[ -n "$candidate" && -f "$candidate" ]]; then printf '%s\n' "$candidate"; return 0; fi; done; return 1; }
 OVMF_CODE="${OVMF_CODE:-}"; OVMF_VARS="${OVMF_VARS:-}"
@@ -28,6 +28,11 @@ timeout --signal=TERM --kill-after=3s "${RUN_SECONDS}s" "$QEMU" \
 QEMU_STATUS=$?
 set -e
 MARKER='[PASS] Clock accuracy gate: monotonic source agrees with calibrated LAPIC within 5 percent.'
+CLOCK_ATTEMPT_COUNT="$(grep -Ec '^\[CLOCK-CHECK\] attempt=[0-9]+/3 source=' "$SERIAL" || true)"
+if [[ "$CLOCK_ATTEMPT_COUNT" -lt 1 || "$CLOCK_ATTEMPT_COUNT" -gt 3 ]]; then
+  echo "FAIL: expected 1-3 clock attempt measurement lines, found $CLOCK_ATTEMPT_COUNT." >&2
+  tail -160 "$SERIAL" >&2 || true; cat "$QLOG" >&2 || true; exit 1
+fi
 if ! grep -Fq "$MARKER" "$SERIAL"; then
   echo "FAIL: 15-second clock test marker missing (QEMU status $QEMU_STATUS)." >&2
   tail -160 "$SERIAL" >&2 || true; cat "$QLOG" >&2 || true; exit 1

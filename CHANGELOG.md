@@ -1,5 +1,14 @@
 # LARATIVA OS Changelog
 
+## Prototype 0.10.4 — Retry transient clock-gate outliers for Task 1
+
+- The normal boot clock/LAPIC comparison now permits up to three independent measurement windows. A transient outlier no longer disables NVMe after a single sample.
+- Every attempt logs its ordinal, source, elapsed time, LAPIC tick count, expected time, spin count, result, and failure reason.
+- Every attempt retains its own monotonic deadline and hard spin watchdog; NVMe remains disabled if all three attempts fail.
+- The existing clock success marker is preserved for the Task 1 QEMU runner. The release validator runs the ELF reaper stress QEMU gate three times.
+- No Task 2 or later functionality is included.
+- Local QEMU/OVMF runtime remains NOT RUN; three consecutive successful runs are still required.
+
 ## Prototype 0.10.3 — Complete ELF Reaper Boot-Task Drain
 
 - Stress baseline now waits for both process ownership records and scheduler task records created before the stress task. A user task remains pending until the scheduler has reclaimed its address space, guarded kernel stack, and marked its slot unused.

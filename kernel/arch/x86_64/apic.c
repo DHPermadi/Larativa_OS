@@ -356,103 +356,139 @@ void larativa_lapic_eoi(void) {
 
 uint64_t larativa_lapic_ticks_per_second(void) { return g_ticks_per_second; }
 
-bool larativa_clock_validate_against_lapic(void) {
-    const uint64_t required_ticks = LARATIVA_CLOCK_VALIDATION_REQUIRED_TICKS;
-    const uint32_t tolerance_permille = 50u; /* +/- 5 percent. */
-    bool timer_started = g_clock_ready && larativa_lapic_timer_start_100hz();
-    if (!timer_started || !g_timer_calibrated || g_ticks_per_second != 100u) {
-        if (timer_started) {
-            lapic_write(APIC_REG_LVT_TIMER, LARATIVA_LAPIC_TIMER_VECTOR | APIC_LVT_MASKED);
-            lapic_write(APIC_REG_INITIAL_COUNT, 0u);
-            lapic_mmio_fence();
-        }
-        larativa_serial_write("[CLOCK-CHECK] FAIL: calibrated 100 Hz LAPIC timer unavailable.\n");
-        g_clock_ready = false;
-        g_clock_validated = false;
-        return false;
-    }
-
-    uint64_t start_us = 0;
-    if (!larativa_clock_now_us(&start_us)) {
-        lapic_write(APIC_REG_LVT_TIMER, LARATIVA_LAPIC_TIMER_VECTOR | APIC_LVT_MASKED);
-        lapic_write(APIC_REG_INITIAL_COUNT, 0u);
-        lapic_mmio_fence();
-        larativa_serial_write("[CLOCK-CHECK] FAIL: monotonic source could not be sampled.\n");
-        g_clock_ready = false;
-        g_clock_validated = false;
-        return false;
-    }
-
-    const uint64_t start_ticks = g_lapic_observed_ticks;
-    uint64_t spins = 0u;
-    uint64_t observed_us = start_us;
-    bool reached_tick_target = false;
-    const char *failure = NULL;
-
-    larativa_serial_write("[CLOCK-CHECK] Comparing monotonic source with calibrated LAPIC (");
-    larativa_serial_write(LARATIVA_CLOCK_VALIDATION_LABEL);
-    larativa_serial_write(") and bounded wait.\n");
-
-    /* Do not HLT here: if the LAPIC interrupt route is broken, HLT could sleep
-     * forever. STI permits timer interrupts while PAUSE keeps the watchdog
-     * loop executing. The monotonic deadline and spin cap are independent exits. */
-    larativa_sti();
-    for (spins = 0u; spins < LARATIVA_CLOCK_VALIDATION_MAX_SPINS; ++spins) {
-        uint64_t elapsed_ticks = (uint64_t)(g_lapic_observed_ticks - start_ticks);
-        if (elapsed_ticks >= required_ticks) {
-            reached_tick_target = true;
-            break;
-        }
-        if ((spins & LARATIVA_CLOCK_VALIDATION_POLL_MASK) == 0u) {
-            if (!larativa_clock_now_us(&observed_us) || observed_us < start_us) {
-                failure = "monotonic source stopped or became unreadable";
-                break;
-            }
-            if ((observed_us - start_us) > LARATIVA_CLOCK_VALIDATION_MAX_ELAPSED_US) {
-                failure = "LAPIC tick deadline expired";
-                break;
-            }
-        }
-        larativa_pause();
-    }
-    larativa_cli();
-
+static void clock_validation_stop_lapic_timer(void) {
     lapic_write(APIC_REG_LVT_TIMER, LARATIVA_LAPIC_TIMER_VECTOR | APIC_LVT_MASKED);
     lapic_write(APIC_REG_INITIAL_COUNT, 0u);
     lapic_mmio_fence();
+}
 
-    uint64_t end_us = 0;
-    uint64_t elapsed_ticks = (uint64_t)(g_lapic_observed_ticks - start_ticks);
-    bool sampled = larativa_clock_now_us(&end_us) && end_us >= start_us;
-    uint64_t elapsed_us = sampled ? end_us - start_us : 0u;
-    g_clock_validated = reached_tick_target && sampled &&
-        larativa_clock_elapsed_matches_lapic(elapsed_us, elapsed_ticks,
-                                              g_ticks_per_second, tolerance_permille);
-
-    if (!reached_tick_target && !failure) {
-        failure = "bounded iteration watchdog expired before required LAPIC ticks";
-    }
-    if (!sampled && !failure) failure = "final monotonic sample failed";
-
-    larativa_serial_write("[CLOCK-CHECK] source=");
-    larativa_serial_write(g_clock_source == CLOCK_SOURCE_TSC ? "invariant-tsc" : "acpi-pm-timer");
+static void clock_validation_log_attempt(uint32_t attempt,
+                                         uint64_t elapsed_us,
+                                         uint64_t elapsed_ticks,
+                                         uint64_t spins,
+                                         const char *result,
+                                         const char *reason) {
+    larativa_serial_write("[CLOCK-CHECK] attempt=");
+    larativa_serial_write_u64(attempt);
+    larativa_serial_write("/");
+    larativa_serial_write_u64(LARATIVA_CLOCK_VALIDATION_MAX_ATTEMPTS);
+    larativa_serial_write(" source=");
+    if (g_clock_source == CLOCK_SOURCE_TSC) larativa_serial_write("invariant-tsc");
+    else if (g_clock_source == CLOCK_SOURCE_ACPI_PM_TIMER) larativa_serial_write("acpi-pm-timer");
+    else larativa_serial_write("none");
     larativa_serial_write(" elapsed_us="); larativa_serial_write_u64(elapsed_us);
     larativa_serial_write(" lapic_ticks="); larativa_serial_write_u64(elapsed_ticks);
     larativa_serial_write(" expected_us=");
     larativa_serial_write_u64(larativa_clock_validation_expected_us(elapsed_ticks, g_ticks_per_second));
     larativa_serial_write(" spins="); larativa_serial_write_u64(spins);
+    larativa_serial_write(" result="); larativa_serial_write(result);
     larativa_serial_write("\n");
-
-    if (g_clock_validated) {
-        larativa_serial_write("[PASS] Clock accuracy gate: monotonic source agrees with calibrated LAPIC within 5 percent.\n");
-    } else {
-        larativa_serial_write("[CLOCK-CHECK] reason=");
-        larativa_serial_write(failure ? failure : "elapsed clock disagrees with LAPIC ticks");
+    if (reason) {
+        larativa_serial_write("[CLOCK-CHECK] attempt=");
+        larativa_serial_write_u64(attempt);
+        larativa_serial_write(" reason=");
+        larativa_serial_write(reason);
         larativa_serial_write(".\n");
-        larativa_serial_write("[FAIL] Clock accuracy gate; NVMe disabled.\n");
-        g_clock_ready = false;
     }
-    return g_clock_validated;
+}
+
+bool larativa_clock_validate_against_lapic(void) {
+    const uint64_t required_ticks = LARATIVA_CLOCK_VALIDATION_REQUIRED_TICKS;
+    const uint32_t tolerance_permille = 50u; /* +/- 5 percent. */
+    uint32_t attempt;
+    g_clock_validated = false;
+
+    larativa_serial_write("[CLOCK-CHECK] Comparing monotonic source with calibrated LAPIC (");
+    larativa_serial_write(LARATIVA_CLOCK_VALIDATION_LABEL);
+    larativa_serial_write("); maximum attempts=");
+    larativa_serial_write_u64(LARATIVA_CLOCK_VALIDATION_MAX_ATTEMPTS);
+    larativa_serial_write(".\n");
+
+    for (attempt = 1u; attempt <= LARATIVA_CLOCK_VALIDATION_MAX_ATTEMPTS; ++attempt) {
+        bool timer_started = g_clock_ready && larativa_lapic_timer_start_100hz();
+        bool reached_tick_target = false;
+        bool sampled = false;
+        bool attempt_matched = false;
+        uint64_t start_us = 0u;
+        uint64_t end_us = 0u;
+        uint64_t start_ticks = 0u;
+        uint64_t elapsed_ticks = 0u;
+        uint64_t elapsed_us = 0u;
+        uint64_t observed_us = 0u;
+        uint64_t spins = 0u;
+        const char *failure = NULL;
+
+        if (!timer_started || !g_timer_calibrated || g_ticks_per_second != 100u) {
+            failure = "calibrated 100 Hz LAPIC timer unavailable";
+            if (timer_started) clock_validation_stop_lapic_timer();
+        } else if (!larativa_clock_now_us(&start_us)) {
+            failure = "monotonic source could not be sampled at attempt start";
+            clock_validation_stop_lapic_timer();
+        } else {
+            start_ticks = g_lapic_observed_ticks;
+            observed_us = start_us;
+
+            /* Do not HLT here: if the LAPIC interrupt route is broken, HLT could
+             * sleep forever. STI permits timer interrupts while PAUSE keeps the
+             * independent spin watchdog executing. */
+            larativa_sti();
+            for (spins = 0u; spins < LARATIVA_CLOCK_VALIDATION_MAX_SPINS; ++spins) {
+                elapsed_ticks = (uint64_t)(g_lapic_observed_ticks - start_ticks);
+                if (elapsed_ticks >= required_ticks) {
+                    reached_tick_target = true;
+                    break;
+                }
+                if ((spins & LARATIVA_CLOCK_VALIDATION_POLL_MASK) == 0u) {
+                    if (!larativa_clock_now_us(&observed_us) || observed_us < start_us) {
+                        failure = "monotonic source stopped or became unreadable";
+                        break;
+                    }
+                    if ((observed_us - start_us) > LARATIVA_CLOCK_VALIDATION_MAX_ELAPSED_US) {
+                        failure = "LAPIC tick deadline expired";
+                        break;
+                    }
+                }
+                larativa_pause();
+            }
+            larativa_cli();
+            clock_validation_stop_lapic_timer();
+
+            elapsed_ticks = (uint64_t)(g_lapic_observed_ticks - start_ticks);
+            sampled = larativa_clock_now_us(&end_us) && end_us >= start_us;
+            elapsed_us = sampled ? end_us - start_us : 0u;
+            attempt_matched = reached_tick_target && sampled &&
+                larativa_clock_elapsed_matches_lapic(elapsed_us, elapsed_ticks,
+                                                      g_ticks_per_second, tolerance_permille);
+
+            if (!reached_tick_target && !failure)
+                failure = "bounded iteration watchdog expired before required LAPIC ticks";
+            if (!sampled && !failure)
+                failure = "final monotonic sample failed";
+            if (reached_tick_target && sampled && !attempt_matched && !failure)
+                failure = "elapsed clock disagrees with LAPIC ticks";
+        }
+
+        larativa_clock_attempt_action_t action =
+            larativa_clock_validation_next_action(attempt, attempt_matched);
+        const char *result = action == LARATIVA_CLOCK_ATTEMPT_ACCEPT ? "PASS" :
+                             action == LARATIVA_CLOCK_ATTEMPT_RETRY ? "RETRY" : "FAIL";
+        clock_validation_log_attempt(attempt, elapsed_us, elapsed_ticks, spins,
+                                     result, failure);
+        if (action == LARATIVA_CLOCK_ATTEMPT_ACCEPT) {
+            g_clock_validated = true;
+            larativa_serial_write("[PASS] Clock accuracy gate: monotonic source agrees with calibrated LAPIC within 5 percent.\n");
+            return true;
+        }
+        if (action == LARATIVA_CLOCK_ATTEMPT_RETRY) {
+            larativa_serial_write("[CLOCK-CHECK] Retrying independent measurement window.\n");
+            continue;
+        }
+    }
+
+    g_clock_ready = false;
+    g_clock_validated = false;
+    larativa_serial_write("[FAIL] Clock accuracy gate failed after all three attempts; NVMe disabled.\n");
+    return false;
 }
 
 bool larativa_lapic_uses_x2apic(void) { return g_x2apic_mode; }

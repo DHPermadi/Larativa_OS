@@ -1,0 +1,134 @@
+name: Bootstrap original Larativa OS Git history
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  restore-original-history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout current main with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify archive and bundle, back up main, restore original history
+        shell: bash
+        env:
+          EXPECTED_ARCHIVE_SHA256: 9c8b356e35d2fa2001dee843473d51d784e574fcad1c5e99997ec5026f3d3766
+          EXPECTED_ARCHIVE_UPLOAD_SHA: dd2426645e3949edabc6ef89e1daa5abeeacb2a5
+          EXPECTED_BUNDLE_HEAD: c01c085f6235978881e2ca7330b131726c4cc5fa
+          BACKUP_BRANCH: backup/archive-upload-dd24266
+        run: |
+          set -Eeuo pipefail
+          set +x
+          OUT="$RUNNER_TEMP/bootstrap-history"
+          STAGE="$RUNNER_TEMP/bootstrap-history-stage"
+          BUNDLE_REPO="$RUNNER_TEMP/larativa-original-bundle"
+          mkdir -p "$OUT"
+          exec > >(tee -a "$OUT/bootstrap-history.log") 2>&1
+
+          echo "=== Larativa OS history bootstrap ==="
+          echo "workflow_sha=$GITHUB_SHA"
+          CHECKOUT_SHA="$(git rev-parse HEAD)"
+          REMOTE_START_SHA="$(git ls-remote origin refs/heads/main | awk 'NR==1 {print $1}')"
+          test -n "$REMOTE_START_SHA"
+          test "$CHECKOUT_SHA" = "$GITHUB_SHA"
+          test "$REMOTE_START_SHA" = "$GITHUB_SHA"
+          PARENT_SHA="$(git rev-parse HEAD^)"
+          if [[ "$PARENT_SHA" != "$EXPECTED_ARCHIVE_UPLOAD_SHA" ]]; then
+            echo "STOP: bootstrap commit parent is not the verified archive-upload commit."
+            echo "parent_sha=$PARENT_SHA"
+            exit 20
+          fi
+          MAIN_SHA_AT_START="$REMOTE_START_SHA"
+          echo "main_sha_at_workflow_start=$MAIN_SHA_AT_START"
+          echo "archive_upload_parent_sha=$PARENT_SHA"
+
+          ARCHIVE="$GITHUB_WORKSPACE/LARATIVA_OS_TASK3_PREP_CLAUDE_REVIEW (3).zip"
+          test -f "$ARCHIVE"
+          ACTUAL_ARCHIVE_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          echo "archive_sha256=$ACTUAL_ARCHIVE_SHA"
+          if [[ "$ACTUAL_ARCHIVE_SHA" != "$EXPECTED_ARCHIVE_SHA256" ]]; then
+            echo "STOP: outer archive SHA-256 mismatch."
+            exit 21
+          fi
+
+          rm -rf "$STAGE" "$BUNDLE_REPO"
+          mkdir -p "$STAGE"
+          unzip -q "$ARCHIVE" -d "$STAGE"
+          PACKAGE_ROOT="$STAGE/LARATIVA_OS_TASK3_PREP_CLAUDE_REVIEW"
+          MANIFEST="$PACKAGE_ROOT/01_SOURCE_AND_GIT/LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt"
+          BUNDLE="$PACKAGE_ROOT/01_SOURCE_AND_GIT/LARATIVA_OS_0_10_6_REPO.bundle"
+          test -s "$MANIFEST"
+          test -s "$BUNDLE"
+          EXPECTED_BUNDLE_SHA="$(sed -n 's/^git_bundle_sha256=//p' "$MANIFEST" | head -1)"
+          ACTUAL_BUNDLE_SHA="$(sha256sum "$BUNDLE" | awk '{print $1}')"
+          echo "bundle_sha256=$ACTUAL_BUNDLE_SHA"
+          test -n "$EXPECTED_BUNDLE_SHA"
+          if [[ "$ACTUAL_BUNDLE_SHA" != "$EXPECTED_BUNDLE_SHA" ]]; then
+            echo "STOP: Git bundle SHA-256 does not match package manifest."
+            exit 22
+          fi
+
+          git clone "$BUNDLE" "$BUNDLE_REPO"
+          git -C "$BUNDLE_REPO" fsck --full
+          BUNDLE_HEAD="$(git -C "$BUNDLE_REPO" rev-parse HEAD)"
+          BUNDLE_MAIN="$(git -C "$BUNDLE_REPO" rev-parse refs/heads/main)"
+          echo "bundle_head=$BUNDLE_HEAD"
+          echo "bundle_main=$BUNDLE_MAIN"
+          if [[ "$BUNDLE_HEAD" != "$EXPECTED_BUNDLE_HEAD" || "$BUNDLE_MAIN" != "$EXPECTED_BUNDLE_HEAD" ]]; then
+            echo "STOP: bundle HEAD/main does not match the approved exact commit."
+            exit 23
+          fi
+
+          EXISTING_BACKUP="$(git ls-remote origin "refs/heads/$BACKUP_BRANCH" | awk 'NR==1 {print $1}')"
+          if [[ -z "$EXISTING_BACKUP" ]]; then
+            echo "Creating backup branch $BACKUP_BRANCH at $MAIN_SHA_AT_START"
+            git push origin "$MAIN_SHA_AT_START:refs/heads/$BACKUP_BRANCH"
+          elif [[ "$EXISTING_BACKUP" == "$MAIN_SHA_AT_START" ]]; then
+            echo "Backup branch already exists at the exact workflow-start SHA; reusing it."
+          else
+            echo "STOP: backup branch exists at a different SHA."
+            echo "backup_branch_sha=$EXISTING_BACKUP"
+            echo "expected_backup_sha=$MAIN_SHA_AT_START"
+            exit 24
+          fi
+
+          git fetch "$BUNDLE_REPO" refs/heads/main:refs/heads/larativa-original-main
+          echo "Pushing approved original history with force-with-lease."
+          git push --force-with-lease="refs/heads/main:$MAIN_SHA_AT_START" origin refs/heads/larativa-original-main:refs/heads/main
+
+          REMOTE_MAIN_SHA="$(git ls-remote origin refs/heads/main | awk 'NR==1 {print $1}')"
+          echo "remote_main_after_push=$REMOTE_MAIN_SHA"
+          if [[ "$REMOTE_MAIN_SHA" != "$EXPECTED_BUNDLE_HEAD" ]]; then
+            echo "FAIL: remote main did not resolve to the approved original commit."
+            exit 25
+          fi
+
+          {
+            echo "## Bootstrap history result"
+            echo "- Archive SHA-256: PASS"
+            echo "- Git bundle SHA-256: PASS"
+            echo "- git fsck --full: PASS"
+            echo "- Bundle HEAD: `$BUNDLE_HEAD`"
+            echo "- Backup branch: `$BACKUP_BRANCH` at `$MAIN_SHA_AT_START`"
+            echo "- Remote main: `$REMOTE_MAIN_SHA`"
+            echo "- Verdict: **PASS**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "PASS: remote main exactly matches $EXPECTED_BUNDLE_HEAD"
+
+      - name: Upload bootstrap evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-history-bootstrap-evidence
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/bootstrap-history/**

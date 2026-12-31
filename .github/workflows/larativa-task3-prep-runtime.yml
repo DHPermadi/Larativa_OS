@@ -2,6 +2,11 @@ name: LARATIVA OS Task 3 Prep QEMU Runtime Gate
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/larativa-task3-prep-runtime.yml"
 
 permissions:
   contents: read
@@ -171,14 +176,21 @@ jobs:
           ROOT="$GITHUB_WORKSPACE"
           OUT="$RUNNER_TEMP/task3-prep-evidence"
           QEMU_WRAPPER="$RUNNER_TEMP/qemu-selected-accelerator"
-          QEMU_COMMAND_LOG="$OUT/qemu-command-and-exit-codes.log"
+          STRESS_QEMU_COMMAND_LOG="$OUT/qemu-stress-command.log"
+          LARAFS_QEMU_COMMAND_LOG="$OUT/qemu-larafs-command.log"
+          DEFAULT_QEMU_COMMAND_LOG="$OUT/qemu-default-command.log"
 
           cat > "$QEMU_WRAPPER" <<'WRAPPER'
           #!/usr/bin/env bash
-          set -uo pipefail
+          set -Eeuo pipefail
+          : "${LARATIVA_QEMU_REAL:?LARATIVA_QEMU_REAL must be set}"
+          : "${LARATIVA_QEMU_ACCELERATOR:=tcg}"
+          : "${LARATIVA_QEMU_COMMAND_LOG:=${RUNNER_TEMP:-/tmp}/qemu-command.log}"
+          mkdir -p "$(dirname -- "$LARATIVA_QEMU_COMMAND_LOG")"
+
           args=()
           for arg in "$@"; do
-            arg="$(printf '%s' "$arg" | sed "s/accel=tcg/accel=$LARATIVA_QEMU_ACCELERATOR/g")"
+            arg="${arg//accel=tcg/accel=$LARATIVA_QEMU_ACCELERATOR}"
             args+=("$arg")
           done
           {
@@ -186,33 +198,39 @@ jobs:
             printf '%q ' "$LARATIVA_QEMU_REAL" "${args[@]}"
             printf '\n'
           } >> "$LARATIVA_QEMU_COMMAND_LOG"
+
           "$LARATIVA_QEMU_REAL" "${args[@]}" &
           child=$!
           on_signal() {
-            signal="$1"
+            local signal="${1:?signal required}"
+            local child_status=0
             kill -"$signal" "$child" 2>/dev/null || true
-            wait "$child"
-            child_status=$?
+            wait "$child" || child_status=$?
             printf 'qemu_child_exit_code=%s signal=%s\n' "$child_status" "$signal" >> "$LARATIVA_QEMU_COMMAND_LOG"
-            exit 143
+            if [[ "$signal" == "TERM" ]]; then exit 143; fi
+            exit 130
           }
           trap 'on_signal TERM' TERM
           trap 'on_signal INT' INT
-          wait "$child"
-          child_status=$?
+          child_status=0
+          wait "$child" || child_status=$?
           trap - TERM INT
           printf 'qemu_child_exit_code=%s\n' "$child_status" >> "$LARATIVA_QEMU_COMMAND_LOG"
           exit "$child_status"
           WRAPPER
           chmod +x "$QEMU_WRAPPER"
           export LARATIVA_QEMU_REAL LARATIVA_QEMU_ACCELERATOR
-          export LARATIVA_QEMU_COMMAND_LOG
           export OVMF_CODE OVMF_VARS
+
+          # Exercise the real installed QEMU binary through the wrapper before runtime gates.
+          LARATIVA_QEMU_COMMAND_LOG="$OUT/qemu-wrapper-version.log" \
+            "$QEMU_WRAPPER" --version | tee "$OUT/qemu-wrapper-version.txt"
           echo "Selected QEMU accelerator: $LARATIVA_QEMU_ACCELERATOR"
           echo "QEMU wrapper: $QEMU_WRAPPER"
 
           # LaraFS runs first because its official runner requires a clean Git tree.
           set +e
+          LARATIVA_QEMU_COMMAND_LOG="$LARAFS_QEMU_COMMAND_LOG" \
           LARAFS_ELF_REBOOT_EFI="$TASK3_EFI_DIR/BOOTX64_LARAFS_ELF_VFS.EFI" \
             QEMU="$QEMU_WRAPPER" bash "$ROOT/tools/run_larafs_elf_reboot_qemu.sh" \
             > "$OUT/larafs-runner.log" 2>&1
@@ -227,6 +245,7 @@ jobs:
           echo "LaraFS runner exit code: $LARAFS_EXIT"
 
           set +e
+          LARATIVA_QEMU_COMMAND_LOG="$STRESS_QEMU_COMMAND_LOG" \
           ELF_REAPER_EFI="$TASK3_EFI_DIR/BOOTX64_ELF_REAPER_STRESS.EFI" \
             QEMU="$QEMU_WRAPPER" bash "$ROOT/tools/run_elf_reaper_stress_qemu.sh" \
             > "$OUT/stress-runner.log" 2>&1
@@ -250,6 +269,7 @@ jobs:
           rm -f "$DEFAULT_SERIAL" "$DEFAULT_QEMU_LOG"
 
           set +e
+          LARATIVA_QEMU_COMMAND_LOG="$DEFAULT_QEMU_COMMAND_LOG" \
           timeout --signal=TERM --kill-after=4s 75s "$QEMU_WRAPPER" \
             -machine q35,accel=tcg -cpu max -smp 1 -m 2048 \
             -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \

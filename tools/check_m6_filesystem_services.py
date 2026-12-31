@@ -42,7 +42,7 @@ checks = {
     "service manager registers storage/filesystem/tmpfs/VFS/diagnostics": all(x in service_c for x in ('"storage"', '"larafs"', '"tmpfs"', '"vfs"', '"diagnostics"')),
     "offline image generator refuses device nodes and symlinks": "output.is_symlink()" in image_tool and "not output.is_file()" in image_tool,
     "kernel starts M6 services before scheduler": kernel.index("larativa_services_init()") < kernel.index("larativa_scheduler_start()"),
-    "kernel banner identifies M7-or-newer build while retaining M6": ("INDEPENDENT KERNEL M7" in kernel or "INDEPENDENT KERNEL M8" in kernel),
+    "kernel banner identifies the independent x86-64 kernel without inferring a milestone from a stale version label": "Independent x86-64 kernel bring-up" in kernel,
     "Linux and Windows kernels are not linked": "kernel\\nt" not in build and "ntoskrnl" not in build and "vmlinux" not in build,
     "both build scripts include M6 modules": all(x in build for x in ("kernel/storage/block.c", "kernel/fs/larafs.c", "kernel/fs/tmpfs.c", "kernel/fs/vfs.c", "kernel/services/service.c")) and all(x in build_ps for x in ("kernel\\storage\\block.c", "kernel\\fs\\larafs.c", "kernel\\fs\\tmpfs.c", "kernel\\fs\\vfs.c", "kernel\\services\\service.c")),
 }

@@ -3,6 +3,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Ensure the EFI binary inspected by the milestone validators is freshly built.
+bash "$ROOT/build.sh"
+
+# M6-M8 source and PE contracts; these are static checks, not firmware runtime proof.
+python3 tools/check_m6_filesystem_services.py
+python3 tools/check_m7_native_gui.py
+python3 tools/check_m8_platform.py
+
 # Core invariants: EFI format, exception/memory, and scheduler context.
 python3 tools/check_efi.py
 python3 tools/check_kernel_core.py
@@ -30,5 +38,5 @@ python3 tools/check_build_source_parity.py
 # Regression tests for all host-testable subsystems and the ELF64 parser/fixture.
 bash tests/run_host_tests.sh
 
-echo 'PASS: LARATIVA core + M8.5 + M9-M14 + ELF64/VFS loader + spawn lifecycle source/static/host validation completed.'
+echo 'PASS: LARATIVA M6-M8 + core + M8.5 + M9-M14 + ELF64/VFS loader + spawn lifecycle source/static/host validation completed.'
 echo 'NOTE: Clang Static Analyzer is a separate release step (tools/analyze_m9_m14.sh); device/firmware runtime acceptance is separate again.'

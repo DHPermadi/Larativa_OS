@@ -31,7 +31,7 @@ checks = {
     "browser parses HTTP response status and CRLF header boundary": all(x in browser_c for x in ("larativa_browser_parse_http_response", "p[0] == 'H'", "p[i + 2u] ==", "p[i + 3u] ==")),
     "browser service loads built-in page and optional VFS local file": all(x in browser_service for x in ("g_welcome_html", "larativa_vfs_read", "/tmp/home.html")),
     "browser clearly identifies local preview; network fetch not enabled": "live network navigation is not enabled in M8" in browser_service,
-    "desktop integrates third browser window, taskbar and F3": all(x in desktop for x in ("WINDOW_BROWSER", "0x3Du", "LARATIVA BROWSER", "draw_browser_content")),
+    "desktop integrates third browser window, taskbar and the current F3 key enum": all(x in desktop for x in ("WINDOW_BROWSER", "LARATIVA_KEY_F3", "LARATIVA BROWSER", "draw_browser_content", "taskbar_y")),
     "kernel initializes network/audio/browser/GPU subsystems": all(x in kernel for x in ("larativa_net_init", "larativa_audio_init", "larativa_browser_init", "larativa_gpu_init")),
     "both build scripts link every M8 source module": all(x in build for x in ("kernel/net/net.c", "kernel/net/wifi_core.c", "kernel/audio/audio.c", "kernel/audio/mixer.c", "kernel/display/gpu.c", "kernel/browser/browser.c", "kernel/browser/browser_service.c")) and all(x in build_ps for x in ("kernel\\net\\net.c", "kernel\\net\\wifi_core.c", "kernel\\audio\\audio.c", "kernel\\audio\\mixer.c", "kernel\\display\\gpu.c", "kernel\\browser\\browser.c", "kernel\\browser\\browser_service.c")),
     "no Windows or Linux kernel is linked": all(x not in build + build_ps for x in ("ntoskrnl", "vmlinux")),

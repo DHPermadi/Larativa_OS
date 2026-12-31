@@ -36,9 +36,10 @@ checks = {
         "after_second != after_first" in verifier and "disk_sha256_after_boot1_before_boot2" in verifier,
     "ZIP checksum helper writes an adjacent .sha256 sidecar using SHA-256":
         'sidecar="${archive}.sha256"' in checksum and "sha256sum" in checksum,
-    "release packaging checksums every ZIP already present in the export directory":
-        "git archive --format=zip" in package and "find \"$OUT_DIR\" -maxdepth 1 -type f -iname '*.zip'" in package
-        and 'tools/write_zip_sha256.sh' in package,
+    "release packager builds all three EFI candidates and emits one checksummed review ZIP with an internal manifest":
+        all(token in package for token in ("build_candidate default", "build_candidate larafs", "build_candidate stress",
+                                           "BOOTX64_ELF_REAPER_STRESS.EFI", "FINAL_ZIP", "PACKAGE_SHA256_MANIFEST.txt",
+                                           "tools/write_zip_sha256.sh", "efi_elf_reaper_stress_sha256=")),
     "ZIP checksum regression is included in the complete host suite":
         'tests/test_write_zip_sha256.sh' in (ROOT / "tests/run_host_tests.sh").read_text(encoding="utf-8"),
     "host regression covers tampered disk data and post-boot-2 modification":
@@ -47,10 +48,12 @@ checks = {
         '--c-output "$BUILD/elf_smoke_image.c"' in (ROOT / "build.sh").read_text(encoding="utf-8")
         and "--c-output (Join-Path $Build 'elf_smoke_image.c')" in (ROOT / "build.ps1").read_text(encoding="utf-8")
         and 'build\\elf_smoke_image.c' in (ROOT / "build.ps1").read_text(encoding="utf-8"),
-    "release package includes source ZIP, Git bundle, two 0.10.6 EFI candidates and manifest":
+    "release package contains source ZIP, Git bundle, all three EFI candidates and package/toolchain manifests":
         all(token in package for token in ("BOOTX64_DEFAULT.EFI", "BOOTX64_LARAFS_ELF_VFS.EFI",
-                                             "EFI_SHA256SUMS.txt", "LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt",
-                                             "git bundle create", "write_zip_sha256.sh")),
+                                             "BOOTX64_ELF_REAPER_STRESS.EFI", "EFI_SHA256SUMS.txt",
+                                             "LARATIVA_OS_0_10_6_PACKAGE_MANIFEST.txt", "TOOLCHAIN_ELF_REAPER_STRESS.txt",
+                                             "compiler_version=", "LARATIVA_ELF_LOADER_SMOKE=1",
+                                             "LARATIVA_REAPER_STRESS_FAST=1", "git bundle create")),
     "host suite exercises missing-Git and dirty-tree source identity failures":
         'tests/test_larafs_runner_source_identity.sh' in (ROOT / "tests/run_host_tests.sh").read_text(encoding="utf-8"),
 }

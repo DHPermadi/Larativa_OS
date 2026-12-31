@@ -35,7 +35,7 @@ checks = {
     "PS/2 keyboard and mouse device initialization is bounded": all(x in ps2 for x in ("PS2_WAIT_LIMIT", "keyboard_command(0xF4u)", "mouse_command(0xF4u)")),
     "desktop has compositor/window manager, draggable and closable windows": all(x in desktop for x in ("larativa_desktop_draw", "g_drag_window", "window->visible = false", "bring_to_front")),
     "desktop file browser queries the real VFS /tmp namespace": 'larativa_vfs_list("/tmp"' in desktop,
-    "desktop hotkeys and taskbar buttons are wired": all(x in desktop for x in ("0x3Bu", "0x3Cu", "0x0Fu", "taskbar_y")),
+    "desktop hotkeys use current key enums and taskbar buttons expose System/Files/Web actions": all(x in desktop for x in ("LARATIVA_KEY_F1", "LARATIVA_KEY_F2", "LARATIVA_KEY_F3", "LARATIVA_KEY_TAB", "LARATIVA_KEY_ESCAPE", "taskbar_y", "WINDOW_BROWSER")) and all(x in input_h for x in ("LARATIVA_KEY_F1", "LARATIVA_KEY_F2", "LARATIVA_KEY_F3", "LARATIVA_KEY_TAB", "LARATIVA_KEY_ESCAPE")),
     "desktop is started as a scheduler task after kernel services": kernel.index("larativa_desktop_init(&video_mode)") < kernel.index("larativa_scheduler_start()") and "larativa_scheduler_create_task(\"desktop-shell\"" in kernel,
     "kernel can continue serial-only when GOP is unavailable": "GOP unavailable; continuing with serial-only kernel mode" in kernel,
     "both native GUI platform build scripts include all modules": all(x in build for x in ("kernel/gui/graphics.c", "kernel/gui/input.c", "kernel/gui/ps2.c", "kernel/gui/desktop.c")) and all(x in build_ps for x in ("kernel\\gui\\graphics.c", "kernel\\gui\\input.c", "kernel\\gui\\ps2.c", "kernel\\gui\\desktop.c")),

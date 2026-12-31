@@ -11,6 +11,13 @@ python3 "$ROOT/tools/mk_larafs_image.py" --output "$TMP/LARAFS_TEST_IMAGE.img" -
 "$TMP/test_larafs" "$TMP/LARAFS_TEST_IMAGE.img"
 "$TMP/test_larafs" --persist-write "$TMP/LARAFS_TEST_IMAGE.img"
 "$TMP/test_larafs" --persist-verify "$TMP/LARAFS_TEST_IMAGE.img"
+python3 "$ROOT/tools/generate_elf_smoke_image.py" --binary-output "$TMP/ELF_SMOKE_IMAGE.ELF"
+python3 "$ROOT/tools/mk_larafs_image.py" --output "$TMP/LARAFS_ELF_IMAGE.img" --size-mib 2 --elf-file "$TMP/ELF_SMOKE_IMAGE.ELF"
+"$TMP/test_larafs" --expect-elf "$TMP/LARAFS_ELF_IMAGE.img" "$TMP/ELF_SMOKE_IMAGE.ELF"
+clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/include" \
+  "$ROOT/tests/test_elf_vfs_loader_host.c" "$ROOT/kernel/process/elf_vfs.c" \
+  "$ROOT/kernel/process/elf64.c" -o "$TMP/test_elf_vfs_loader"
+"$TMP/test_elf_vfs_loader"
 clang -std=c11 -Wall -Wextra -Werror -I"$ROOT/kernel/include" \
   "$ROOT/tests/test_tmpfs_host.c" "$ROOT/kernel/fs/tmpfs.c" -o "$TMP/test_tmpfs"
 "$TMP/test_tmpfs"

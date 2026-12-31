@@ -20,6 +20,13 @@ case "$ELF_LOADER_SMOKE" in 0|1) ;; *) echo 'LARATIVA_ELF_LOADER_SMOKE must be 0
 if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
   COMMON+=(-DLARATIVA_ELF_LOADER_SMOKE=1)
 fi
+LARAFS_ELF_REBOOT_TEST="${LARATIVA_LARAFS_ELF_REBOOT_TEST:-0}"
+case "$LARAFS_ELF_REBOOT_TEST" in 0|1) ;; *) echo 'LARATIVA_LARAFS_ELF_REBOOT_TEST must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$LARAFS_ELF_REBOOT_TEST" == "1" && "$ELF_LOADER_SMOKE" != "1" ]]; then
+  echo 'LARATIVA_LARAFS_ELF_REBOOT_TEST=1 requires LARATIVA_ELF_LOADER_SMOKE=1' >&2
+  exit 1
+fi
+if [[ "$LARAFS_ELF_REBOOT_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_LARAFS_ELF_REBOOT_TEST=1); fi
 ELF_LOADER_FIRST="${LARATIVA_ELF_LOADER_FIRST:-0}"
 case "$ELF_LOADER_FIRST" in 0|1) ;; *) echo 'LARATIVA_ELF_LOADER_FIRST must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$ELF_LOADER_FIRST" == "1" && "$ELF_LOADER_SMOKE" != "1" ]]; then
@@ -96,6 +103,7 @@ SOURCES=(
   "$ROOT/kernel/syscall/syscall.c"
   "$ROOT/kernel/process/process.c"
   "$ROOT/kernel/process/elf64.c"
+  "$ROOT/kernel/process/elf_vfs.c"
   "$ROOT/kernel/drivers/serial.c"
   "$ROOT/kernel/mm/phys.c"
   "$ROOT/kernel/mm/dma.c"
@@ -153,7 +161,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.4"
+  echo "project-version: 0.10.5"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -164,6 +172,7 @@ fi
   echo "reaper-stress-fast: $REAPER_STRESS_FAST"
   echo "clock-validation-long: $CLOCK_VALIDATION_LONG"
   echo "elf-loader-smoke: $ELF_LOADER_SMOKE"
+  echo "larafs-elf-reboot-test: $LARAFS_ELF_REBOOT_TEST"
   echo "elf-loader-first: $ELF_LOADER_FIRST"
   echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"
   echo "max-scheduler-tasks: 32"

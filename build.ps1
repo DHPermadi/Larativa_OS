@@ -22,6 +22,10 @@ if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER
 $ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE) { $env:LARATIVA_ELF_LOADER_SMOKE } else { '0' }
 if ($ElfLoaderSmoke -notin @('0', '1')) { throw 'LARATIVA_ELF_LOADER_SMOKE must be 0 or 1' }
 if ($ElfLoaderSmoke -eq '1') { $Common += '-DLARATIVA_ELF_LOADER_SMOKE=1' }
+$LarafsElfRebootTest = if ($env:LARATIVA_LARAFS_ELF_REBOOT_TEST) { $env:LARATIVA_LARAFS_ELF_REBOOT_TEST } else { '0' }
+if ($LarafsElfRebootTest -notin @('0', '1')) { throw 'LARATIVA_LARAFS_ELF_REBOOT_TEST must be 0 or 1' }
+if ($LarafsElfRebootTest -eq '1' -and $ElfLoaderSmoke -ne '1') { throw 'LARATIVA_LARAFS_ELF_REBOOT_TEST=1 requires LARATIVA_ELF_LOADER_SMOKE=1' }
+if ($LarafsElfRebootTest -eq '1') { $Common += '-DLARATIVA_LARAFS_ELF_REBOOT_TEST=1' }
 $ElfLoaderFirst = if ($env:LARATIVA_ELF_LOADER_FIRST) { $env:LARATIVA_ELF_LOADER_FIRST } else { '0' }
 if ($ElfLoaderFirst -notin @('0', '1')) { throw 'LARATIVA_ELF_LOADER_FIRST must be 0 or 1' }
 if ($ElfLoaderFirst -eq '1' -and $ElfLoaderSmoke -ne '1') { throw 'LARATIVA_ELF_LOADER_FIRST=1 requires LARATIVA_ELF_LOADER_SMOKE=1' }
@@ -83,6 +87,7 @@ $Sources = @(
     'kernel\syscall\syscall.c',
     'kernel\process\process.c',
     'kernel\process\elf64.c',
+    'kernel\process\elf_vfs.c',
     'kernel\drivers\serial.c',
     'kernel\mm\phys.c',
     'kernel\mm\dma.c',
@@ -144,7 +149,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.4',
+    'project-version: 0.10.5',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -155,6 +160,7 @@ $ToolchainLines = @(
     "reaper-stress-fast: $ReaperStressFast",
     "clock-validation-long: $ClockValidationLong",
     "elf-loader-smoke: $ElfLoaderSmoke",
+    "larafs-elf-reboot-test: $LarafsElfRebootTest",
     "elf-loader-first: $ElfLoaderFirst",
     "process-reaper-elf-stress: $ProcessReaperElfStress",
     'max-scheduler-tasks: 32'

@@ -1,0 +1,15 @@
+project-version: 0.10.5
+clang: clang version 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)
+lld-link: LLD 17.0.0 (https://github.com/swiftlang/llvm-project.git 10999b6d034fe318f3d56c83bddb6572593a8bb0)
+target: x86_64-pc-win32-coff
+compiler-target: x86_64-pc-win32-coff
+host-kernel: Linux 6.18.64 x86_64
+reproducible-link: /Brepro
+user-demo-variant: 1
+reaper-stress-fast: 0
+clock-validation-long: 0
+elf-loader-smoke: 1
+larafs-elf-reboot-test: 1
+elf-loader-first: 0
+process-reaper-elf-stress: 0
+max-scheduler-tasks: 32

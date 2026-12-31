@@ -1,0 +1,4 @@
+Parent / Task 1 commit verified from the source repository bundle:
+a00aaa3c7010eb8a0800d9982d31d5e41f8c5463
+
+This Task 2 evidence directory is included in the release commit. Resolve the exact Task 2 commit with `git rev-parse HEAD` after checkout; the generated external release manifest carries that exact SHA.

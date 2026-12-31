@@ -48,10 +48,15 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.4' in sh and "'project-version: 0.10.4'" in ps, "both build manifests must identify prototype 0.10.4"
-print("PASS: Linux and Windows toolchain manifests identify project version 0.10.4")
+assert 'project-version: 0.10.5' in sh and "'project-version: 0.10.5'" in ps, "both build manifests must identify prototype 0.10.5"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.5")
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
 assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"
 assert 'kernel/process/elf_reaper_image.c' in sh and 'kernel\\process\\elf_reaper_image.c' in ps, "both builds must include the generated ELF reaper fixture in stress mode"
 print("PASS: Linux and Windows builds expose first-process and ELF-reaper stress configurations")
+
+assert 'LARATIVA_LARAFS_ELF_REBOOT_TEST' in sh and 'LARATIVA_LARAFS_ELF_REBOOT_TEST' in ps, "both builds must expose the LaraFS/VFS ELF reboot test flag"
+assert 'larafs-elf-reboot-test:' in sh and 'larafs-elf-reboot-test:' in ps, "both toolchains must record the LaraFS/VFS ELF reboot test mode"
+assert 'requires LARATIVA_ELF_LOADER_SMOKE=1' in sh and 'requires LARATIVA_ELF_LOADER_SMOKE=1' in ps, "the LaraFS ELF reboot gate must require the generated smoke fixture on both platforms"
+print("PASS: Linux and Windows expose and record the same LaraFS/VFS ELF reboot-test build option")

@@ -1,4 +1,4 @@
-name: LARATIVA OS 0.10.4 Task 1 ELF reaper stress acceptance
+name: LARATIVA OS 0.10.5 Task 2 LaraFS ELF VFS acceptance
 
 on:
   push:
@@ -35,7 +35,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: larativa-os-0.10.4-task-1-runtime-evidence
+          name: larativa-os-0.10.5-task-2-runtime-evidence
           if-no-files-found: warn
           path: |
             build/BOOTX64.EFI
@@ -48,6 +48,7 @@ jobs:
             build/qemu_h1_nvme_fault/**
             build/qemu_h2_irq_fallback/**
             build/qemu_larafs_reboot/**
+            build/qemu_larafs_elf_reboot/**
             build/qemu_elf64_loader/**
             build/qemu_elf_reaper_stress/**
             build/qemu_elf_reaper_stress/source/build/TOOLCHAIN.txt

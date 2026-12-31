@@ -1,3 +1,12 @@
+## Prototype 0.10.5 — LaraFS/VFS ELF execution (Task 2)
+
+- Added a VFS ELF entry point with a strict 1 MiB maximum file size and regular-file/path validation.
+- Reads the complete VFS file into transient kernel pages before calling the static PIC ELF64 parser; rejects empty, short, failed, replaced, or size-changed files.
+- Releases the temporary file buffer through a common cleanup path after spawn success or failure and emits an explicit fault marker if page release fails.
+- Added host tests for valid, missing, truncated, oversized, non-ELF, directory, I/O-error, inode-replacement, allocation-failure, and invalid-path cases.
+- Added a disposable two-boot LaraFS QEMU gate: boot 1 writes/flushes/readbacks an ELF fixture; boot 2 verifies the same disk, loads through VFS, and executes the ring-3 smoke fixture.
+- Local source/build/host/static checks pass. QEMU+OVMF is unavailable in the current workspace, so two-boot runtime acceptance is pending and is not claimed.
+
 # LARATIVA OS Changelog
 
 ## Prototype 0.10.4 — Retry transient clock-gate outliers for Task 1

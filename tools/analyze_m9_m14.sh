@@ -8,7 +8,7 @@ COMMON=(--target=x86_64-pc-win32-coff -std=c11 -O1 -ffreestanding
 SOURCES=(
   kernel/arch/x86_64/apic.c kernel/arch/x86_64/interrupts.c kernel/firmware/acpi.c
   kernel/gui/input.c kernel/gui/ps2.c kernel/sched/scheduler.c
-  kernel/process/process.c kernel/process/elf64.c kernel/syscall/syscall.c
+  kernel/process/process.c kernel/process/elf64.c kernel/process/elf_vfs.c kernel/syscall/syscall.c
   kernel/fs/larafs.c kernel/fs/vfs.c kernel/storage/block.c
   kernel/drivers/storage/nvme.c kernel/drivers/usb/hid_boot.c
   kernel/drivers/usb/xhci_ring.c kernel/net/transport.c kernel/net/net.c

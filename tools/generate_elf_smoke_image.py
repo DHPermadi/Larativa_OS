@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generate a tiny static PIC ELF64 ET_DYN fixture for the kernel ELF-loader QEMU smoke test."""
 from pathlib import Path
+import argparse
 import struct
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,12 @@ image[SUCCESS_VA:SUCCESS_VA + len(success)] = success
 image[FAIL_VA:FAIL_VA + len(fail)] = fail
 image[0x2000:0x2008] = b"LARAELF!"
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--binary-output", type=Path, default=ROOT / "build/ELF_SMOKE_IMAGE.ELF")
+args = parser.parse_args()
+args.binary_output.parent.mkdir(parents=True, exist_ok=True)
+args.binary_output.write_bytes(image)
+
 lines = ["#include <stdint.h>", '#include "elf_smoke_image.h"', "",
          "const uint8_t larativa_elf_smoke_image[] = {"]
 for start in range(0, len(image), 16):
@@ -74,4 +81,4 @@ for start in range(0, len(image), 16):
     lines.append("    " + ", ".join(f"0x{b:02X}u" for b in chunk) + ",")
 lines += ["};", "const uint64_t larativa_elf_smoke_image_size = sizeof(larativa_elf_smoke_image);", ""]
 OUTPUT.write_text("\n".join(lines), encoding="utf-8")
-print(f"Generated {OUTPUT} ({len(image)} bytes, code={len(code)} bytes)")
+print(f"Generated {OUTPUT} and {args.binary_output} ({len(image)} bytes, code={len(code)} bytes)")

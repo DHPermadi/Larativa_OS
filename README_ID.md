@@ -1,10 +1,28 @@
-# LARATIVA OS — Prototype 0.10.4 (Clock Gate Retry for ELF Reaper Task 1)
+# LARATIVA OS — Prototype 0.10.5 (LaraFS/VFS ELF Execution)
+
+Rilis 0.10.5 melanjutkan Task 2: kernel memuat ELF64 static PIC dari file VFS yang tersimpan di LaraFS. File harus berupa regular file dengan ukuran 1 byte–1 MiB; seluruh isi dibaca ke buffer kernel sebelum parser dijalankan. Pembacaan pendek/gagal, inode atau ukuran yang berubah, dan semua input tidak valid ditolak. Buffer sementara dilepas melalui satu jalur cleanup setelah proses mengambil alih salinan segmen.
+
+**Status Task 2:** clean build, host regression suite, 12 kontrak loader/persistensi, 48/48 source-list parity Linux/Windows, dan checker runtime-gate lulus. Gate QEMU+OVMF dua boot **belum dijalankan di workspace ini** karena QEMU/OVMF tidak tersedia. Jadi persistensi disk nyata antar-boot dan eksekusi ELF dari LaraFS belum diklaim PASS. Runner `tools/run_larafs_elf_reboot_qemu.sh` dan workflow CI telah disiapkan untuk menguji hal tersebut pada disk virtual disposable.
+
+Task 1 sebelumnya dilaporkan oleh pengguna lulus tiga boot QEMU berturut-turut pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`; bundle repo yang digunakan untuk pengembangan 0.10.5 diverifikasi memiliki HEAD yang sama. Laporan tersebut adalah bukti eksternal yang diberikan pengguna, bukan hasil re-run pada workspace ini.
+
+## Perubahan utama 0.10.5
+
+- **Bounded VFS ELF load:** `larativa_process_spawn_elf_from_vfs()` menolak file kosong/lebih besar 1 MiB, memverifikasi file regular, membaca seluruh file sebelum parse, memeriksa short read, serta memvalidasi ulang inode dan ukuran.
+- **Temporary buffer cleanup:** halaman sementara dilepas pada semua jalur setelah percobaan spawn; kegagalan free menghasilkan marker fault eksplisit.
+- **Negative host tests:** missing, truncated, oversized, non-ELF, directory, I/O error, inode replacement, allocation failure, dan invalid path.
+- **Two-boot persistence gate:** boot pertama menulis, flush, dan readback fixture ke extent LaraFS yang sebelumnya kosong; boot kedua menggunakan disk yang sama, memuat file melalui VFS, lalu menuntut marker eksekusi ring-3.
+- **Runtime status:** Task 2 source/host/static PASS; QEMU two-boot runtime pending. Jangan menyamakan build/host/static PASS dengan runtime PASS.
+
+---
+
+## Historical baseline: Prototype 0.10.4 (Clock Gate Retry for ELF Reaper Task 1)
 
 LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis UEFI. Rilis 0.10.4 memperkuat clock trust gate untuk Task 1 ELF reaper stress: baseline menunggu ownership record proses dan task scheduler boot yang masih memiliki resource sampai proses reaper menyelesaikan seluruh cleanup. Fixture ELF reaper kini memvalidasi initialized RW data, zeroed BSS pada kedua halaman, penulisan BSS, dan preservasi setelah syscall yield pada setiap siklus. Clock gate normal tetap sekitar satu detik per percobaan; satu jendela pengukuran yang meleset dapat dicoba ulang hingga tiga percobaan independen. Tiap percobaan dicatat ke serial log dan setiap percobaan tetap dibatasi deadline serta spin watchdog. Jika ketiganya gagal, clock ditandai tidak tepercaya dan NVMe tetap dinonaktifkan; satu hasil retry tidak pernah melonggarkan toleransi ±5%.
 
 **Status rilis:** clean build, host tests, clock/reaper/source validators, build-source parity, dan targeted Clang Static Analyzer untuk `apic.c` lulus pada workspace ini. Agregat analyzer 19 translation units belum selesai karena timeout workspace. QEMU/OVMF tidak tersedia di workspace ini, sehingga boot/runtime acceptance dan eksekusi ELF loader dan tiga kali stress reaper runtime 0.10.4 masih pending. Jangan menyamakan source/host/static PASS dengan runtime PASS.
 
-## Perubahan utama 0.10.4
+### Perubahan 0.10.4
 
 - **Clock gate retries:** normal boot runs up to three independent 100-tick comparisons against the calibrated LAPIC. A transient out-of-tolerance sample is logged as `RETRY`; NVMe is disabled only after the third failed attempt.
 - **Per-attempt diagnostics:** each window logs attempt number, clock source, elapsed microseconds, LAPIC ticks, expected microseconds, spin count, result, and failure reason.
@@ -42,7 +60,7 @@ LARATIVA OS adalah prototipe sistem operasi desktop x86-64 independen berbasis U
 - **Diagnostics:** newline literal yang sebelumnya tercetak sebagai `\n` sudah diperbaiki menjadi baris log sebenarnya.
 - **Toolchain identity:** `build.sh` dan `build.ps1` menghasilkan `build/TOOLCHAIN.txt` berisi versi Clang/LLD, target, `/Brepro`, demo variant, dan stress flag. `/Brepro` menjaga reproducibility dengan input dan versi toolchain yang sama; hash lintas versi compiler/linker tidak dijamin sama.
 - **ELF64 loader:** hanya static PIC `ET_DYN` x86-64. `ET_EXEC`, PT_DYNAMIC, PT_INTERP, relocation sections, TLS, dan executable stack ditolak. Loader bukan dynamic linker dan belum kompatibel dengan binary Linux umum.
-- **CI:** `.github/workflows/larativa-0-10-runtime.yml` memasang QEMU/OVMF dan menjalankan seluruh runtime release gate termasuk ELF smoke pada push, pull request, atau manual dispatch. Workflow memverifikasi Clang dan LLD upstream versi 17.0.6, lalu menjalankan release gate penuh. Workflow belum dijalankan karena repository belum dipush/trigger pada remote GitHub.
+- **CI:** `.github/workflows/larativa-0-10-5-runtime.yml` memasang QEMU/OVMF dan menjalankan seluruh runtime release gate termasuk ELF smoke pada push, pull request, atau manual dispatch. Workflow memverifikasi Clang dan LLD upstream versi 17.0.6, lalu menjalankan release gate penuh. Workflow belum dijalankan karena repository belum dipush/trigger pada remote GitHub.
 
 ## Fitur dan batas implementasi
 
@@ -95,4 +113,4 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## Riwayat
 
-Riwayat milestone 0.8.5 sampai 0.10.4 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_4.md`](docs/RELEASE_0_10_4.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).
+Riwayat milestone 0.8.5 sampai 0.10.5 dipelihara pada satu file [`CHANGELOG.md`](CHANGELOG.md). Detail state dan acceptance ada pada [`docs/STATUS.md`](docs/STATUS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md), dan [`docs/RELEASE_0_10_5.md`](docs/RELEASE_0_10_5.md), serta [`docs/ELF64_STATIC_PIC_LOADER.md`](docs/ELF64_STATIC_PIC_LOADER.md).

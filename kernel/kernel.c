@@ -18,6 +18,9 @@
 #include "display/gpu.h"
 #include "browser/browser.h"
 #include "process/process.h"
+#ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
+#include "process/elf_vfs.h"
+#endif
 #ifdef LARATIVA_ELF_LOADER_SMOKE
 #include "process/elf_smoke_image.h"
 #endif
@@ -34,6 +37,59 @@ typedef struct LARATIVA_PACKED {
     uint64_t number_of_pages;
     uint64_t attribute;
 } larativa_efi_memory_descriptor_t;
+
+
+#ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
+static bool g_larafs_elf_ready_after_reboot;
+
+static bool larafs_elf_fixture_matches_disk(void) {
+    larativa_fs_dirent_t entry;
+    uint8_t chunk[512];
+    uint64_t offset = 0;
+    if (!larativa_larafs_stat("/BIN/ELFSMOKE.ELF", &entry) ||
+        entry.type != LARATIVA_FS_NODE_FILE || entry.size != larativa_elf_smoke_image_size)
+        return false;
+    while (offset < larativa_elf_smoke_image_size) {
+        uint64_t request = larativa_elf_smoke_image_size - offset;
+        uint64_t read_count = 0;
+        if (request > sizeof(chunk)) request = sizeof(chunk);
+        if (!larativa_larafs_read("/BIN/ELFSMOKE.ELF", offset, chunk, request, &read_count) ||
+            read_count != request) return false;
+        for (uint64_t i = 0; i < request; ++i)
+            if (chunk[i] != larativa_elf_smoke_image[offset + i]) return false;
+        offset += request;
+    }
+    return true;
+}
+
+static void run_larafs_elf_reboot_test(void) {
+    if (!larativa_larafs_is_mounted() || !larativa_block_is_available()) {
+        larativa_serial_write("[FAIL] LARAFS ELF reboot gate requires the disposable NVMe test image.\n");
+        return;
+    }
+    if (larafs_elf_fixture_matches_disk()) {
+        g_larafs_elf_ready_after_reboot = true;
+        (void)larativa_block_set_write_enabled(false);
+        larativa_serial_write("[TEST] LARAFS ELF fixture survived a separate UEFI boot; next stage will load it through VFS.\n");
+        return;
+    }
+
+    larativa_serial_write("[TEST] LARAFS ELF fixture absent or not yet committed; writing first-boot image.\n");
+    bool write_enabled = larativa_block_set_write_enabled(true);
+    uint64_t written = 0;
+    bool wrote = write_enabled && larativa_larafs_write("/BIN/ELFSMOKE.ELF", 0,
+        larativa_elf_smoke_image, larativa_elf_smoke_image_size, &written) &&
+        written == larativa_elf_smoke_image_size;
+    bool flushed = wrote && larativa_block_flush();
+    bool verified = flushed && larafs_elf_fixture_matches_disk();
+    bool readonly_restored = write_enabled && larativa_block_set_write_enabled(false);
+    if (verified && readonly_restored) {
+        larativa_serial_write("[TEST] LARAFS ELF fixture written, flushed and read back; reboot VM with the same disposable disk.\n");
+    } else {
+        larativa_serial_write("[FAIL] LARAFS ELF first-boot write/flush/readback failed.\n");
+    }
+}
+#endif
 
 #ifdef LARATIVA_LARAFS_REBOOT_TEST
 static const char g_larafs_persist_marker[] = "LARATIVA_PERSIST_V092\n";
@@ -125,7 +181,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     larativa_cli();
     larativa_serial_init();
     larativa_serial_write("\n==============================================\n");
-    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.1\n");
+    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.5\n");
     larativa_serial_write(" Independent x86-64 kernel bring-up\n");
     larativa_serial_write("==============================================\n");
 
@@ -244,6 +300,9 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
 #ifdef LARATIVA_LARAFS_REBOOT_TEST
     run_larafs_reboot_persistence_test();
 #endif
+#ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
+    run_larafs_elf_reboot_test();
+#endif
     larativa_serial_write("[READY] M6 storage abstraction + filesystems + internal service manager initialized.\n");
     if (!larativa_browser_init()) larativa_serial_write("[WARN] Native browser could not initialize its local welcome page.\n");
 
@@ -267,6 +326,17 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
         larativa_serial_write("[FATAL] Scheduler/task preparation failed.\n");
         larativa_cpu_halt();
     }
+#ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
+    if (g_larafs_elf_ready_after_reboot) {
+        uint32_t elf_vfs_task = larativa_process_spawn_elf_from_vfs("/BIN/ELFSMOKE.ELF", "larafs-elf-vfs-smoke");
+        if (elf_vfs_task == UINT32_MAX)
+            larativa_serial_write("[FAIL] ELF64 file from LaraFS could not be loaded through VFS.\n");
+        else
+            larativa_serial_write("[TEST] Static PIC ELF64 process scheduled from LaraFS after reboot.\n");
+    } else {
+        larativa_serial_write("[TEST] First boot only persisted ELF fixture; execution is reserved for the next boot.\n");
+    }
+#else
 #ifdef LARATIVA_ELF_LOADER_FIRST
     larativa_serial_write("[TEST] ELF loader first-user-process gate active; demo ring-3 tasks are skipped.\n");
 #else
@@ -280,6 +350,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
         larativa_serial_write("[FAIL] ELF64 loader smoke process could not be prepared.\n");
     else
         larativa_serial_write("[TEST] Static PIC ELF64 RX/RW/BSS smoke process scheduled.\n");
+#endif
 #endif
 #ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
     if (larativa_scheduler_create_task("process-reaper-stress",

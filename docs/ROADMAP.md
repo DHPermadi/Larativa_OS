@@ -4,17 +4,23 @@ Milestones are accepted only when source/build/host/static checks and the specif
 
 | Milestone | Implemented foundation | Runtime acceptance | Current status |
 |---|---|---|---|
-| M0–M3 | UEFI boot, GDT/TSS/IDT, exceptions, memory map, allocator, VMM, page teardown and guarded stacks | Boot exact EFI; memory/page-table/fault tests; reaper reclamation stress | Source/static PASS; 0.10.4 runtime pending |
-| M4 | APIC timer, ring-0 scheduler, IPC, complete 176-byte IRETQ frame with RSP/SS | >=8192 context switches; both workers; exact IPC; no faults | Prior Claude runtime reports are attributed external evidence; exact 0.10.4 gate pending |
+| M0–M3 | UEFI boot, GDT/TSS/IDT, exceptions, memory map, allocator, VMM, page teardown and guarded stacks | Boot exact EFI; memory/page-table/fault tests; reaper reclamation stress | Source/host/static PASS; user-reported Task 1 QEMU pass, broader runtime gates pending |
+| M4 | APIC timer, ring-0 scheduler, IPC, complete 176-byte IRETQ frame with RSP/SS | >=8192 context switches; both workers; exact IPC; no faults | Prior runtime reports are external evidence; Task 1 user report covers the reaper stress only, other QEMU gates remain pending |
 | M5 | ACPI/PCI/I/O APIC, NVMe discovery, invariant-TSC or ACPI PM timer deadline clock, TMR_VAL_EXT width decode, triple sampling, bounded 1s/15s clock gates with up to three retries and CAP.TO | q35 PM timer accuracy; H1 timeout/bad-CID injection; controller quarantine; no late DMA | Source/host/static PASS; QEMU pending |
-| M6 | LaraFS/tmpfs/VFS, bounded in-place write, block RMW/flush, explicit write gate | Disposable virtual NVMe write/flush/readback across two separate UEFI boots | Host image persistence PASS; QEMU two-boot pending; no journal/power-loss recovery |
+| M6 | LaraFS/tmpfs/VFS, bounded in-place write, block RMW/flush, explicit write gate | Disposable virtual NVMe write/flush/readback across two separate UEFI boots | Host image persistence PASS; Task 2 ELF two-boot QEMU pending; no journal/power-loss recovery |
 | M7–M8.5 | GOP desktop, input event queue, service-state UI, browser/audio/network foundations | Boot exact EFI, desktop, input and service-state checks | Source/host/static PASS; QEMU pending |
 | M9 | PS/2 IRQ1/IRQ12 via I/O APIC, bounded ISR, event queue, desktop wake and polling fallback | Normal IRQ routing; inject all/kbd/mouse route failures; F3 fallback; no lost wake/input | Source/host/static PASS; QEMU H2 pending |
-| M10 | Ring-3 demos, separate roots/pages, CR3/TSS, `int 0x80`, pointer checks, deferred reaper, restricted static PIC ELF64 `ET_DYN` loader | Three ring-3 variants; 1,000 create/exit; free-page baseline recovery; ELF RX/RW/BSS smoke; failed-load rollback | Parser/fixture host PASS; first-process ELF QEMU gate and 1,000 multi-page ELF reaper runtime pending |
+| M10 | Ring-3 demos, separate roots/pages, CR3/TSS, `int 0x80`, pointer checks, deferred reaper, restricted static PIC ELF64 `ET_DYN` loader | Three ring-3 variants; 1,000 create/exit; free-page baseline recovery; ELF RX/RW/BSS smoke; failed-load rollback | Parser and VFS loader host PASS; two-boot LaraFS ELF and inherited reaper/runtime gates pending |
 | M11 | NVMe CID/quarantine, deadline clock + CAP.TO, opt-in block write/flush, bounded LaraFS file write | Timeout/bad-CID injection; clean two-boot write/flush/readback on disposable image | Source/host/static PASS; QEMU gates pending; no journal/crash recovery |
 | M12 | HID boot keyboard/mouse parser, software xHCI transfer ring | xHCI controller init, command/event rings, USB enumeration/descriptors, IRQ, hotplug | Parser/ring host PASS; controller driver not implemented |
 | M13 | DHCP options, DNS A/compression parser, limited TCP state core | virtio-net/e1000 RX/TX, DHCP/DNS transactions, full TCP data/retransmit/window/timers, TLS/HTTPS | Parser/state host PASS; NIC data plane/TLS not implemented |
 | M14+ | DMA allocator with address-mask checks and IOMMU fail-closed, AC'97 BDL builder | IOMMU domain, controller DMA completion, audio stream, Wi-Fi and GPU | Host/static foundation PASS; hardware paths not implemented |
+
+## 0.10.5 — LaraFS/VFS ELF loading (Task 2)
+
+The new `larativa_process_spawn_elf_from_vfs()` accepts an absolute VFS path to a regular file no larger than 1 MiB. It stats the file, allocates bounded kernel pages, reads the complete advertised length, rejects short/error reads, re-stats inode and size, and only then invokes the existing static PIC ELF64 loader. All normal exits converge on a common temporary-buffer release path. Host tests cover missing, truncated, oversized, non-ELF, directory, I/O failure, inode replacement, allocation failure, and invalid path cases.
+
+A new QEMU gate creates a disposable LaraFS image with a zero-filled, preallocated `/BIN/ELFSMOKE.ELF` extent. Boot 1 writes, flushes and reads back the exact fixture without executing it. A second independent UEFI/QEMU boot reuses the same disk, verifies the fixture bytes, loads through VFS, and requires the ring-3 RX/RW/BSS success marker. Host/static validation passes in this workspace. QEMU/OVMF is not installed here, so the two-boot runtime gate remains pending.
 
 ## 0.10.0 — Static PIC ELF64 loader foundation
 
@@ -22,7 +28,7 @@ The first loader accepts only bounded little-endian AMD64 static PIC `ET_DYN` im
 
 The generated CPL3 ELF smoke fixture verifies RX/RW mapping and BSS zero-fill through the regular syscall ABI. It is included only in the special `LARATIVA_ELF_LOADER_SMOKE=1` test EFI; the normal EFI does not include test image bytes. This is not a general Linux ELF loader and does not support relocations, dynamic linking, shared objects, `ET_EXEC`, demand paging or `execve`.
 
-## 0.10.0 validation and next gates
+## 0.10.0 validation and next gates (historical snapshot)
 
 Local workspace results:
 
@@ -53,6 +59,6 @@ The ELF loader now creates and owns its VMM address space before reading the dyn
 - Exact QEMU+OVMF runtime acceptance must be repeated for the final 0.10.2 commit.
 
 
-## Task 1 — Prototype 0.10.4 clock retry gate
+## Historical Task 1 — Prototype 0.10.4 clock retry gate
 
-The clock/LAPIC trust test now retries up to three independent measurement windows before disabling NVMe. Every attempt is individually bounded and serial-logged. Acceptance remains three consecutive successful `run_elf_reaper_stress_qemu.sh` runs on the exact commit and packaged EFI. No Task 2 work is included.
+The clock/LAPIC trust test now retries up to three independent measurement windows before disabling NVMe. Every attempt is individually bounded and serial-logged. The user subsequently supplied a report of three consecutive successful `run_elf_reaper_stress_qemu.sh` runs on commit `a00aaa3`; the repo bundle used for 0.10.5 was verified to have that HEAD. The older 0.10.4 evidence folder records an earlier workspace where QEMU was unavailable, so this later user report is tracked as external evidence rather than locally reproduced.

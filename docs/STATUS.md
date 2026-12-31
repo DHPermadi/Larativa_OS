@@ -1,21 +1,28 @@
-# LARATIVA OS — Current Status (Prototype 0.10.4)
+# LARATIVA OS — Current Status (Prototype 0.10.5)
 
-Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Tidak ada hasil runtime 0.10.4 yang diklaim tanpa log dari exact source commit dan exact EFI.
+Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`; HEAD repo bundle yang dipakai untuk perubahan Task 2 cocok dengan commit tersebut. Task 2 lulus source/build/host/static checks, tetapi gate QEMU+OVMF dua boot khusus ELF LaraFS belum dijalankan di workspace ini.
 
 | Area | Source/host/static status | Runtime status / batas |
 |---|---|---|
-| UEFI/kernel entry | Clang/LLD EFI build PASS; default/first-ELF/ELF-reaper configurations compile | QEMU/OVMF tidak tersedia di workspace ini; boot 0.10.4 belum dijalankan di sini |
+| UEFI/kernel entry | Clang/LLD EFI build PASS; default/first-ELF/ELF-reaper configurations compile | QEMU/OVMF tidak tersedia di workspace ini; Task 2 two-boot gate belum dijalankan di sini |
 | M2–M3 descriptors/memory | GDT/TSS/IDT, allocator, VMM, mapping teardown dan guarded stack source/static PASS | Runtime memory/fault tests pending |
-| M4 scheduler/IPC | 176-byte long-mode IRETQ frame; scheduler capacity 32 total slots (16 concurrent user processes maximum); source checks PASS | Exact 0.10.4 scheduler/IPC runtime pending |
-| M5 ACPI/APIC/NVMe | FADT TMR_VAL_EXT width decode, PM timer fallback, triple sample, wrap-aware arithmetic, one-second normal boot and 15-second dedicated LAPIC cross-check (up to three independent attempts), bounded NVMe waits, CID/quarantine host/static PASS | QEMU TCG clock and H1 fault-injection gates pending for exact 0.10.4; hardware belum diuji |
-| M6 filesystem | LaraFS mount/read, bounded in-place write, block RMW/flush, host image persistence PASS | QEMU NVMe two-boot persistence pending; no journal/COW or power-loss recovery |
-| M7/M8.5 desktop | GOP/software rendering, service-state UI, slash glyph regression PASS | Exact 0.10.4 desktop runtime pending; no GPU acceleration |
+| M4 scheduler/IPC | 176-byte long-mode IRETQ frame; scheduler capacity 32 total slots (16 concurrent user processes maximum); source checks PASS | Scheduler/IPC QEMU runtime not independently verified in this workspace |
+| M5 ACPI/APIC/NVMe | FADT TMR_VAL_EXT width decode, PM timer fallback, triple sample, wrap-aware arithmetic, one-second normal boot and 15-second dedicated LAPIC cross-check (up to three independent attempts), bounded NVMe waits, CID/quarantine host/static PASS | Task 1 clock/reaper PASS dilaporkan pengguna; H1 and remaining inherited QEMU gates not independently run here; hardware belum diuji |
+| M6 filesystem | LaraFS mount/read, bounded in-place write, block RMW/flush, host image persistence PASS | Task 2 ELF LaraFS two-boot QEMU gate pending; no journal/COW or power-loss recovery |
+| M7/M8.5 desktop | GOP/software rendering, service-state UI, slash glyph regression PASS | Desktop QEMU runtime pending; no GPU acceleration |
 | M9 input | PS/2 IRQ1/IRQ12 via I/O APIC, event queue/wake and polling fallback source checks PASS | H2 QEMU IRQ injection pending |
-| M10 user mode | Ring-3 demos, CR3/TSS, syscall, pointer validation, NX fail-closed, process ownership/reaper, bounded static PIC ELF64 ET_DYN loader; first-process ordering and ELF reaper stress source/host contracts PASS | First ELF without prior demo and 1,000 multi-page ELF reaper QEMU gates pending for exact 0.10.4 commit; baseline now waits for both process ownership records and pre-stress scheduler task resources to be fully reaped |
-| M11 storage | NVMe CID/quarantine, deadline clock and CAP.TO, opt-in write/flush, bounded LaraFS writes | H1 fault injection and two-boot persistence QEMU gates pending; journal/recovery absent |
+| M10 user mode | Ring-3 demos, CR3/TSS, syscall, pointer validation, NX fail-closed, process ownership/reaper, bounded static PIC ELF64 ET_DYN loader; first-process ordering and ELF reaper stress source/host contracts PASS | VFS ELF source/host tests PASS; LaraFS two-boot ELF gate and inherited first-ELF/reaper QEMU gates still require runtime evidence |
+| M11 storage | NVMe CID/quarantine, deadline clock and CAP.TO, opt-in write/flush, bounded LaraFS writes | H1 fault injection and Task 2 two-boot QEMU gates pending; journal/recovery absent |
 | M12 USB | HID boot parser, software xHCI transfer ring, desktop event adapter host tests PASS | No xHCI controller bring-up, enumeration, event ring, IRQ or hotplug |
 | M13 network | DHCP/DNS parsers and limited TCP state host tests PASS | No NIC RX/TX driver, full TCP, TLS or HTTPS |
 | M14+ DMA/audio | DMA allocator, IOMMU fail-closed and AC'97 BDL host/static PASS | No IOMMU domain support, audio streaming, Wi-Fi driver or GPU acceleration |
+
+## Prototype 0.10.5 — Task 2 implementation status
+
+- `larativa_process_spawn_elf_from_vfs()` limits file size to 1 MiB, validates regular-file metadata, reads the entire file before parsing, and rechecks inode/size after the read.
+- Short/truncated reads and VFS failures fail closed; the temporary kernel buffer is released through a shared cleanup path.
+- Host regressions pass for valid, missing, truncated, oversized, non-ELF, directory, I/O-error, inode-replacement, allocation-failure and invalid-path inputs.
+- The new two-boot QEMU gate and CI workflow are implemented. QEMU/OVMF are unavailable in this workspace, so boot-1 write/flush and boot-2 execution are NOT RUN here; no Task 2 runtime PASS is claimed.
 
 ## Inherited 0.10.1 — ELF first-process and reaper fixes
 
@@ -31,14 +38,14 @@ Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan
 - `bash tools/validate.sh`: combined invocation exceeded the workspace command limit before returning; focused source/static checks and `bash tests/run_host_tests.sh` completed PASS when run independently.
 - `clang --analyze` for the changed `kernel/arch/x86_64/apic.c`: PASS. Full `bash tools/analyze_m9_m14.sh` was attempted but timed out after five translation units; aggregate result is INCOMPLETE.
 - `bash build.sh`: default EFI build PASS. Also compiled the first-user-process ELF smoke build and the combined ELF-reaper stress build.
-- `python3 tools/check_build_source_parity.py`: 47/47 C/ASM source paths match between Linux and Windows build scripts. This is source-list parity, not proof of PowerShell execution.
+- `python3 tools/check_build_source_parity.py`: 48/48 C/ASM source paths match between Linux and Windows build scripts. This is source-list parity, not proof of PowerShell execution.
 - `bash tools/run_elf64_loader_qemu.sh`: attempted; exits 2 because `qemu-system-x86_64` is not installed. This runner now builds the ELF as the first user process.
 - `bash tools/run_elf_reaper_stress_qemu.sh`: attempted; exits 2 because `qemu-system-x86_64` is not installed. The 1,000-cycle ELF runtime gate with corrected boot-process drain and per-child RW/BSS checks is not verified here.
 - QEMU, OVMF, `/dev/kvm`, and PowerShell are not available in this workspace. GitHub Actions is configured but has not been pushed or triggered.
 
 ## Runtime acceptance required next
 
-The exact-commit QEMU+OVMF release gate is `bash tools/validate_release_0_10.sh`. It requires the clock test, scheduler/IPC baseline, ring-3 variants, demo reaper, H1 timeout/bad-CID injection, H2 IRQ fallback, LaraFS two-boot persistence, ELF as first user process, and 1,000 multi-page ELF reaper cycles. The workflow `.github/workflows/larativa-0-10-runtime.yml` pins Clang/LLD 17.0.6, installs QEMU/OVMF, runs the release gate, and uploads logs. It has not been pushed or triggered from this workspace.
+The exact-commit QEMU+OVMF release gate is `bash tools/validate_release_0_10.sh`. It requires the clock test, scheduler/IPC baseline, ring-3 variants, demo reaper, H1 timeout/bad-CID injection, H2 IRQ fallback, LaraFS two-boot persistence, ELF as first user process, the new LaraFS-to-VFS ELF two-boot execution gate, and 1,000 multi-page ELF reaper cycles. The workflow `.github/workflows/larativa-0-10-5-runtime.yml` pins Clang/LLD 17.0.6, installs QEMU/OVMF, runs the release gate, and uploads logs. It has not been pushed or triggered from this workspace.
 
 NVMe write tests must use disposable virtual disks only. LaraFS v1 has no journal/COW, metadata transactions or power-loss recovery; clean two-boot persistence does not prove crash consistency. Hardware, SMP, IOMMU hardware mapping, power-failure recovery, and Windows PowerShell execution remain untested.
 

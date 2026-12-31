@@ -138,6 +138,32 @@ int main(int argc, char **argv) {
         puts("PASS: Python-generated disposable LARAFS image mounts and README.txt reads through kernel parser");
         return 0;
     }
+    if (argc == 4 && strcmp(argv[1], "--expect-elf") == 0) {
+        if (!load_image(argv[2]) || !larativa_larafs_mount()) {
+            puts("FAIL: LARAFS ELF image could not mount"); return 1;
+        }
+        FILE *expected_file = fopen(argv[3], "rb");
+        if (!expected_file) { puts("FAIL: ELF fixture could not be opened"); return 1; }
+        if (fseek(expected_file, 0, SEEK_END) != 0) { fclose(expected_file); return 1; }
+        long expected_size = ftell(expected_file);
+        if (expected_size <= 0 || fseek(expected_file, 0, SEEK_SET) != 0) { fclose(expected_file); return 1; }
+        uint8_t *expected = (uint8_t *)malloc((size_t)expected_size);
+        uint8_t *actual = (uint8_t *)malloc((size_t)expected_size);
+        bool expected_ok = expected && fread(expected, 1, (size_t)expected_size, expected_file) == (size_t)expected_size;
+        bool close_ok = fclose(expected_file) == 0;
+        larativa_fs_dirent_t elf_entry; uint64_t read_count = 0;
+        bool metadata_ok = larativa_larafs_stat("/BIN/ELFSMOKE.ELF", &elf_entry) &&
+            elf_entry.type == LARATIVA_FS_NODE_FILE && elf_entry.size == (uint64_t)expected_size;
+        bool content_ok = metadata_ok && actual &&
+            larativa_larafs_read("/BIN/ELFSMOKE.ELF", 0, actual, (uint64_t)expected_size, &read_count) &&
+            read_count == (uint64_t)expected_size && expected_ok && close_ok;
+        for (long i = 0; content_ok && i < expected_size; ++i)
+            if (actual[i] != 0u) content_ok = false;
+        free(expected); free(actual);
+        if (!content_ok) { puts("FAIL: generated LARAFS ELF path/content mismatch"); return 1; }
+        puts("PASS: generated LARAFS image has a zero-filled /BIN/ELFSMOKE.ELF extent sized for the exact fixture; first boot must persist it");
+        return 0;
+    }
     build_valid_disk();
     if (!larativa_larafs_mount()) { puts("FAIL: valid image did not mount"); return 1; }
     larativa_fs_dirent_t entry;

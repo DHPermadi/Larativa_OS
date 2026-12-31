@@ -2,6 +2,9 @@ name: LARATIVA OS 0.10.5 Task 2 LaraFS ELF VFS acceptance
 
 on:
   push:
+    paths-ignore:
+      - ".github/workflows/larativa-0-10-5-runtime.yml"
+      - ".github/workflows/larativa-m7-m8-5-desktop-runtime.yml"
   pull_request:
   workflow_dispatch:
 

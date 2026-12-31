@@ -103,7 +103,7 @@ jobs:
           evidence = pathlib.Path(os.environ["LARATIVA_QEMU_DESKTOP_EVIDENCE"])
           boot = pathlib.Path(os.environ["LARATIVA_QEMU_DESKTOP_BOOT"])
           ovmf_code = os.environ["LARATIVA_QEMU_DESKTOP_OVMF_CODE"]
-          ovmf_vars = os.environ["LARATIVA_QEMU_DESITOR_OVMF_VARS"] if "LARATIVA_QEMU_DESITOR_OVMF_VARS" in os.environ else os.environ["LARATIVA_QEMU_DESKTOP_OVMF_VARS"]
+          ovmf_vars = os.environ["LARATIVA_QEMU_DESKTOP_OVMF_VARS"]
           screens = evidence / "screenshots"
           screens.mkdir(parents=True, exist_ok=True)
           
@@ -259,11 +259,8 @@ jobs:
               width, height = desktop_size
               target_x = max(0, min(width - 1, int(target_x)))
               target_y = max(0, min(height - 1, int(target_y)))
-              # QEMU HMP sends relative motion to the emulated PS/2 mouse. The kernel
-              # translates the PS/2 upward-positive Y axis into downward-positive screen Y.
-              dx = target_x - cursor[0]
-              dy = target_y - cursor[1]
-              monitor.command(f"mouse_move {dx} {dy}")
+              # QEMU HMP mouse_move targets the active emulated mouse coordinates.
+              monitor.command(f"mouse_move {target_x} {target_y}")
               cursor[0] = target_x
               cursor[1] = target_y
               time.sleep(0.25)
@@ -362,13 +359,6 @@ jobs:
               pixels_differ(system_view, pointer_view, "PS/2 mouse pointer movement", minimum=20)
               input_lines.append("QEMU HMP mouse_move -> PS/2 pointer moved; framebuffer screenshot 05a.")
           
-              move_mouse_to(title_x, title_y, cursor)
-              left_click()
-              input_lines.append("QEMU HMP mouse_button left press/release on System Overview title bar.")
-              move_mouse_to(title_x + 70, title_y + 35, cursor)
-              left_click() if False else None
-              # Release state stays up; the intervening relative move is a drag only while pressed.
-              # Start the drag explicitly and move with the left button held.
               move_mouse_to(title_x, title_y, cursor)
               monitor.command("mouse_button 1")
               time.sleep(0.12)

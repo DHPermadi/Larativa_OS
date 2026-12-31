@@ -32,7 +32,25 @@ jobs:
           grep -F '17.0.6' <<< "$LLD_VERSION"
           qemu-system-x86_64 --version | head -1
       - name: Run full release gates including ELF64 loader smoke
+        id: release_validation
         run: bash tools/validate_release_0_10.sh
+      - name: Trace relocatable package integration test after pre-runtime validation failure
+        if: failure() && steps.release_validation.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          mkdir -p build/task2-relocation-diagnostic
+          TRACE="$GITHUB_WORKSPACE/build/task2-relocation-diagnostic/test_bundle_checksum_relocatable.trace.log"
+          PS4='+ [relocation-test] ${BASH_SOURCE}:${LINENO}: '
+          export PS4
+          bash -x tests/test_bundle_checksum_relocatable.sh > "$TRACE" 2>&1
+          TEST_EXIT=$?
+          printf '%s\\n' "$TEST_EXIT" > build/task2-relocation-diagnostic/exit-code.txt
+          echo "Relocation diagnostic exit code: $TEST_EXIT"
+          tail -250 "$TRACE"
+          # Diagnostic-only step: preserve the original release-gate failure and never
+          # replace or relax any validator criterion.
+          exit 0
       - name: Upload exact-commit build and runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -54,3 +72,4 @@ jobs:
             build/qemu_elf64_loader/**
             build/qemu_elf_reaper_stress/**
             build/qemu_elf_reaper_stress/source/build/TOOLCHAIN.txt
+            build/task2-relocation-diagnostic/**

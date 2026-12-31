@@ -259,11 +259,15 @@ jobs:
               width, height = desktop_size
               target_x = max(0, min(width - 1, int(target_x)))
               target_y = max(0, min(height - 1, int(target_y)))
-              # QEMU HMP mouse_move targets the active emulated mouse coordinates.
-              monitor.command(f"mouse_move {target_x} {target_y}")
-              cursor[0] = target_x
-              cursor[1] = target_y
-              time.sleep(0.25)
+              # HMP mouse_move emits relative events; keep each step within a PS/2 packet.
+              while cursor[0] != target_x or cursor[1] != target_y:
+                  dx = max(-100, min(100, target_x - cursor[0]))
+                  dy = max(-100, min(100, target_y - cursor[1]))
+                  monitor.command(f"mouse_move {dx} {dy}")
+                  cursor[0] += dx
+                  cursor[1] += dy
+                  time.sleep(0.05)
+              time.sleep(0.2)
           
           def left_click():
               monitor.command("mouse_button 1")
@@ -431,7 +435,30 @@ jobs:
           except Exception as exc:
               data = serial_text()
               kernel_seen = kernel_seen or "[BOOT]" in data or "[CORE]" in data
-              state = "FAIL" if kernel_seen else "NOT RUN"
+              harness_errors = (
+                  "QEMU HMP socket did not become ready",
+                  "HMP command failed:",
+                  "QEMU screendump was not created:",
+              )
+              source_faults = (
+                  "[LARATIVA KERNEL PANIC]",
+                  "[PROC-FAULT]",
+                  "PF bits",
+                  "double fault",
+                  "triple fault",
+                  "[WARN] M8 desktop disabled:",
+                  "[WARN] UEFI GOP unavailable;",
+                  "[WARN] Desktop rendered but interactive task registration failed.",
+              )
+              error_text = f"{type(exc).__name__}: {exc}"
+              if any(marker in data for marker in source_faults):
+                  state = "FAIL"
+              elif any(marker in error_text for marker in harness_errors):
+                  state = "NOT VERIFIED"
+              elif kernel_seen:
+                  state = "FAIL"
+              else:
+                  state = "NOT RUN"
               verdict_file.write_text(state + "\\n", encoding="utf-8")
               (evidence / "runtime-error.txt").write_text(
                   f"stage={stage}\\nverdict={state}\\nerror={type(exc).__name__}: {exc}\\n",

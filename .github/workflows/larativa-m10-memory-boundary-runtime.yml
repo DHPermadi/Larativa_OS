@@ -1,4 +1,4 @@
-name: LARATIVA OS M10 Ring-3 Memory Boundary Acceptance
+name: LARATIVA OS M10 + M3 Guard-Page Fault Acceptance
 on:
   workflow_dispatch:
   push:
@@ -7,8 +7,13 @@ on:
     paths:
       - ".github/workflows/larativa-m10-memory-boundary-runtime.yml"
       - "tools/run_m10_memory_boundary_qemu.sh"
+      - "tools/run_m3_guarded_stack_fault_qemu.sh"
+      - "tools/check_guarded_stack_fault_builds.py"
       - "tools/run_m10_desktop_smoke_qemu.sh"
       - "kernel/mm/diagnostics.c"
+      - "kernel/mm/phys.c"
+      - "kernel/mm/guarded_stack_fault.h"
+      - "kernel/mm/guarded_stack_fault.S"
       - "kernel/mm/vmm.c"
       - "kernel/mm/memory.h"
       - "kernel/process/memory_boundary_test.S"
@@ -20,6 +25,10 @@ on:
       - "kernel/kernel.c"
       - "build.sh"
       - "build.ps1"
+      - "tests/run_host_tests.sh"
+      - "tests/test_guarded_stack_fault_classifier.c"
+      - "tools/check_build_source_parity.py"
+      - "tools/check_memory_boundary.py"
 permissions:
   contents: read
 jobs:
@@ -36,10 +45,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SOURCE_COMMIT=7a422029503e41da9ec1c1f52bc562d917534651
+          BASE_COMMIT=4645ffd10780c1b5648d509b75d4689f4c7f0a3f
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
-          git diff --quiet "$SOURCE_COMMIT" "$GITHUB_SHA" -- kernel build.sh build.ps1
+          test "$(git rev-parse HEAD^)" = "$BASE_COMMIT"
+          git diff --quiet "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md
           # Check the checkout before the workflow creates any evidence files.
           test -z "$(git status --porcelain)"
           mkdir -p "$RUNNER_TEMP/m10-evidence"
@@ -47,14 +56,15 @@ jobs:
           printf 'NOT RUN\n' > "$EVIDENCE/host-static-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/desktop-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/ring3-boundary-verdict.txt"
+          printf 'NOT RUN\n' > "$EVIDENCE/guarded-stack-verdict.txt"
           {
             echo "workflow_commit=$GITHUB_SHA"
-            echo "implementation_commit=$SOURCE_COMMIT"
+            echo "implementation_parent=$BASE_COMMIT"
             git rev-parse HEAD
-            git rev-parse "$SOURCE_COMMIT"
+            git rev-parse "$BASE_COMMIT"
             git status --short
           } > "$EVIDENCE/source-identity.txt"
-          echo "PASS: workflow commit contains the exact 0.10.7 implementation source; only acceptance tooling differs."
+          echo "PASS: exact Prototype 0.10.8 implementation commit checked out; STATUS.md unchanged."
       - name: Install pinned LLVM 17.0.6, QEMU, OVMF and screenshot support
         shell: bash
         run: |
@@ -117,11 +127,13 @@ jobs:
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           bash build.sh 2>&1 | tee "$EVIDENCE/default-build.log"
           python3 tools/check_memory_manager.py 2>&1 | tee "$EVIDENCE/memory-manager-pe-check.log"
-          grep -Fq 'project-version: 0.10.7' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.8' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-test: 0' build/TOOLCHAIN.txt
           cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-default.EFI"
           cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-default.txt"
           cp build/SHA256SUMS.txt "$EVIDENCE/SHA256SUMS-default.txt"
+          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-default.map"
           sha256sum "$EVIDENCE/BOOTX64-default.EFI" > "$EVIDENCE/BOOTX64-default.EFI.sha256"
       - name: Run desktop QEMU/OVMF GOP framebuffer smoke test
         id: desktop_smoke
@@ -140,7 +152,7 @@ jobs:
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_MEMORY_BOUNDARY_TEST=1 bash build.sh 2>&1 | tee "$EVIDENCE/memory-boundary-build.log"
-          grep -Fq 'project-version: 0.10.7' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.8' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 1' build/TOOLCHAIN.txt
           cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-memory-boundary.EFI"
           cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-memory-boundary.txt"
@@ -156,6 +168,55 @@ jobs:
             "$OVMF_CODE" "$OVMF_VARS" \
             "$RUNNER_TEMP/m10-evidence/ring3-boundary"
           printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/ring3-boundary-verdict.txt"
+      - name: Build test-only guarded-stack positive EFI
+        id: guarded_positive_build
+        shell: bash
+        run: |
+          set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
+          LARATIVA_GUARDED_STACK_FAULT_TEST=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-positive-build.log"
+          grep -Fq 'project-version: 0.10.8' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-negative: 0' build/TOOLCHAIN.txt
+          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-guarded-positive.EFI"
+          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-positive.map"
+          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-positive.txt"
+          sha256sum "$EVIDENCE/BOOTX64-guarded-positive.EFI" > "$EVIDENCE/BOOTX64-guarded-positive.EFI.sha256"
+      - name: Build test-only guarded-stack negative EFI
+        id: guarded_negative_build
+        shell: bash
+        run: |
+          set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
+          LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-negative-build.log"
+          grep -Fq 'project-version: 0.10.8' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-negative: 1' build/TOOLCHAIN.txt
+          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-guarded-negative.EFI"
+          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-negative.map"
+          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-negative.txt"
+          sha256sum "$EVIDENCE/BOOTX64-guarded-negative.EFI" > "$EVIDENCE/BOOTX64-guarded-negative.EFI.sha256"
+      - name: Verify default EFI excludes test recovery and test EFI includes it
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/check_guarded_stack_fault_builds.py \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-default.EFI" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-default.map" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.EFI" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.map" \
+            2>&1 | tee "$RUNNER_TEMP/m10-evidence/guarded-stack-build-isolation.log"
+      - name: Run three positive boots and one expected-panic negative boot
+        id: guarded_runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/run_m3_guarded_stack_fault_qemu.sh \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.EFI" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-negative.EFI" \
+            "$OVMF_CODE" "$OVMF_VARS" \
+            "$RUNNER_TEMP/m10-evidence/guarded-stack"
+          printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/guarded-stack-verdict.txt"
       - name: Finalize small checksummed evidence package
         if: always()
         shell: bash
@@ -163,16 +224,17 @@ jobs:
           set +e
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           mkdir -p "$EVIDENCE"
-          for name in host-static desktop ring3-boundary; do
+          for name in host-static desktop ring3-boundary guarded-stack; do
             file="$EVIDENCE/$name-verdict.txt"
             [[ -f "$file" ]] || printf 'NOT RUN\n' > "$file"
           done
           {
             echo "workflow_commit=$GITHUB_SHA"
-            echo "implementation_commit=7a422029503e41da9ec1c1f52bc562d917534651"
+            echo "implementation_parent=4645ffd10780c1b5648d509b75d4689f4c7f0a3f"
             echo "host_static=$(cat "$EVIDENCE/host-static-verdict.txt")"
             echo "desktop=$(cat "$EVIDENCE/desktop-verdict.txt")"
             echo "ring3_boundary=$(cat "$EVIDENCE/ring3-boundary-verdict.txt")"
+            echo "guarded_stack=$(cat "$EVIDENCE/guarded-stack-verdict.txt")"
             echo "scope=QEMU/OVMF only; physical hardware, file permissions, Secure Boot, DMA isolation NOT VERIFIED"
           } > "$EVIDENCE/evidence-summary.txt"
           python3 - "$EVIDENCE" "$RUNNER_TEMP/larativa-m10-memory-boundary-evidence.zip" <<'PY'
@@ -221,7 +283,7 @@ jobs:
         run: |
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
-          for verdict in host-static desktop ring3-boundary; do
+          for verdict in host-static desktop ring3-boundary guarded-stack; do
             actual="$(cat "$EVIDENCE/$verdict-verdict.txt" 2>/dev/null || echo 'NOT RUN')"
             echo "$verdict: $actual"
             [[ "$actual" == "PASS" ]] || { echo "$verdict did not PASS: $actual" >&2; exit 1; }

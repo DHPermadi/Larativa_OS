@@ -40,6 +40,10 @@ print("PASS: Linux and Windows builds expose the same reaper stress flag and too
 # Fast reaper demo is an explicit test-only variant on both build platforms.
 assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in sh, "Linux build must pass stress-mode guard to assembly"
 assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in ps, "Windows build must pass stress-mode guard to assembly"
+assert "LARATIVA_GUARDED_STACK_FAULT_TEST" in sh and "LARATIVA_GUARDED_STACK_FAULT_TEST" in ps, "both builds expose guarded-stack test mode"
+assert "LARATIVA_GUARDED_STACK_FAULT_NEGATIVE" in sh and "LARATIVA_GUARDED_STACK_FAULT_NEGATIVE" in ps, "both builds expose the negative CR2 variant"
+assert "guarded_stack_fault.S" in sh and "guarded_stack_fault.S" in ps, "both builds include test-only probe assembly"
+assert "guarded-stack-fault-test:" in sh and "guarded-stack-fault-test:" in ps, "both manifests record test mode"
 
 assert 'ELF_LOADER_SMOKE="${LARATIVA_ELF_LOADER_SMOKE:-0}"' in sh and 'LARATIVA_ELF_LOADER_SMOKE=1' in sh, "Linux build must gate the ELF runtime fixture behind an explicit smoke flag"
 assert "$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE)" in ps and "build\\elf_smoke_image.c" in ps, "Windows build must compile the generated build/ ELF runtime fixture"
@@ -50,8 +54,8 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.7' in sh and "'project-version: 0.10.7'" in ps, "both build manifests must identify prototype 0.10.7"
-print("PASS: Linux and Windows toolchain manifests identify project version 0.10.7")
+assert 'project-version: 0.10.8' in sh and "'project-version: 0.10.8'" in ps, "both build manifests must identify prototype 0.10.8"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.8")
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
 assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"

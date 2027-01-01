@@ -111,6 +111,12 @@ bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_is_guard_address(uint64_t fault_address);
 
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+uint64_t larativa_phys_active_tag_count(const char *tag);
+bool larativa_guarded_stack_fault_try_recover(uint64_t vector, uint64_t cs,
+    uint64_t cr2, uint64_t error_code, uint64_t rip, uint64_t *out_recovery_rip);
+#endif
+
 bool larativa_memory_self_test(void);
 #ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 bool larativa_vmm_boundary_self_test(void);

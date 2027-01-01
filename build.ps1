@@ -19,6 +19,13 @@ $Common = @('--target=x86_64-pc-win32-coff', '-std=c11', '-O2', '-ffreestanding'
 $MemoryBoundaryTest = if ($env:LARATIVA_MEMORY_BOUNDARY_TEST) { $env:LARATIVA_MEMORY_BOUNDARY_TEST } else { '0' }
 if ($MemoryBoundaryTest -notin @('0', '1')) { throw 'LARATIVA_MEMORY_BOUNDARY_TEST must be 0 or 1' }
 if ($MemoryBoundaryTest -eq '1') { $Common += '-DLARATIVA_MEMORY_BOUNDARY_TEST=1' }
+$GuardedStackFaultTest = if ($env:LARATIVA_GUARDED_STACK_FAULT_TEST) { $env:LARATIVA_GUARDED_STACK_FAULT_TEST } else { '0' }
+if ($GuardedStackFaultTest -notin @('0', '1')) { throw 'LARATIVA_GUARDED_STACK_FAULT_TEST must be 0 or 1' }
+$GuardedStackFaultNegative = if ($env:LARATIVA_GUARDED_STACK_FAULT_NEGATIVE) { $env:LARATIVA_GUARDED_STACK_FAULT_NEGATIVE } else { '0' }
+if ($GuardedStackFaultNegative -notin @('0', '1')) { throw 'LARATIVA_GUARDED_STACK_FAULT_NEGATIVE must be 0 or 1' }
+if ($GuardedStackFaultNegative -eq '1' -and $GuardedStackFaultTest -ne '1') { throw 'LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 requires LARATIVA_GUARDED_STACK_FAULT_TEST=1' }
+if ($GuardedStackFaultTest -eq '1') { $Common += '-DLARATIVA_GUARDED_STACK_FAULT_TEST=1' }
+if ($GuardedStackFaultNegative -eq '1') { $Common += '-DLARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1' }
 $ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
 if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
 if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
@@ -127,6 +134,7 @@ $AssemblySources = @(
     'kernel\arch\x86_64\interrupt_stubs.S'
 )
 if ($MemoryBoundaryTest -eq '1') { $AssemblySources += 'kernel\process\memory_boundary_test.S' }
+if ($GuardedStackFaultTest -eq '1') { $AssemblySources += 'kernel\mm\guarded_stack_fault.S' }
 foreach ($Source in $AssemblySources) {
     $Input = Join-Path $Root $Source
     $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
@@ -150,13 +158,14 @@ if ($LASTEXITCODE -ne 0) { throw 'assembler failed: kernel\process\user_demo.S' 
 $Objects += $UserDemoObject
 
 $Efi = Join-Path $Build 'BOOTX64.EFI'
-& $Linker /Brepro /subsystem:efi_application /entry:efi_main /nodefaultlib /machine:x64 /out:$Efi $Objects
+$MapFile = Join-Path $Build 'BOOTX64.map'
+& $Linker /Brepro /subsystem:efi_application /entry:efi_main /nodefaultlib /machine:x64 /out:$Efi "/map:$MapFile" $Objects
 if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.7',
+    'project-version: 0.10.8',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -168,6 +177,8 @@ $ToolchainLines = @(
     "clock-validation-long: $ClockValidationLong",
     "elf-loader-smoke: $ElfLoaderSmoke",
     "memory-boundary-test: $MemoryBoundaryTest",
+    "guarded-stack-fault-test: $GuardedStackFaultTest",
+    "guarded-stack-fault-negative: $GuardedStackFaultNegative",
     "larafs-elf-reboot-test: $LarafsElfRebootTest",
     "elf-loader-first: $ElfLoaderFirst",
     "process-reaper-elf-stress: $ProcessReaperElfStress",

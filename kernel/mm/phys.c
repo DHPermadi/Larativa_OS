@@ -227,6 +227,21 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     return false;
 }
 
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+static bool allocation_tag_equal(const char *left, const char *right) {
+    if (!left || !right) return false;
+    while (*left && *right && *left == *right) { ++left; ++right; }
+    return *left == *right;
+}
+uint64_t larativa_phys_active_tag_count(const char *tag) {
+    uint64_t count = 0;
+    if (!tag) return 0;
+    for (uint32_t i = 0; i < LARATIVA_MEMORY_MAX_ALLOCS; ++i)
+        if (g_allocations[i].active && allocation_tag_equal(g_allocations[i].tag, tag)) ++count;
+    return count;
+}
+#endif
+
 void larativa_phys_get_stats(larativa_memory_stats_t *out_stats) {
     if (!out_stats) return;
     *out_stats = g_stats;

@@ -6,6 +6,131 @@
 #define TEST_PTE_WRITE   (1ULL << 1)
 #define TEST_PTE_USER    (1ULL << 2)
 
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+#include "guarded_stack_fault.h"
+extern void larativa_guarded_stack_probe_low(uint64_t address);
+extern void larativa_guarded_stack_probe_high(uint64_t address);
+extern uint8_t larativa_guarded_stack_probe_low_fault[];
+extern uint8_t larativa_guarded_stack_probe_low_recovery[];
+extern uint8_t larativa_guarded_stack_probe_high_fault[];
+extern uint8_t larativa_guarded_stack_probe_high_recovery[];
+static larativa_gsf_expectation_t g_guarded_stack_fault_expectation = {
+    .state = LARATIVA_GSF_DISARMED
+};
+bool larativa_guarded_stack_fault_try_recover(uint64_t vector, uint64_t cs,
+    uint64_t cr2, uint64_t error_code, uint64_t rip, uint64_t *out_recovery_rip) {
+    larativa_gsf_frame_t frame = { vector, cs, cr2, error_code, rip };
+    if (!out_recovery_rip ||
+        !larativa_gsf_classify(&g_guarded_stack_fault_expectation, &frame)) return false;
+    *out_recovery_rip = g_guarded_stack_fault_expectation.recovery_rip;
+    g_guarded_stack_fault_expectation.consumed = true;
+    if (g_guarded_stack_fault_expectation.state == LARATIVA_GSF_EXPECT_LOW_GUARD)
+        g_guarded_stack_fault_expectation.state = LARATIVA_GSF_LOW_RECOVERED;
+    else
+        g_guarded_stack_fault_expectation.state = LARATIVA_GSF_COMPLETE;
+    return true;
+}
+static void arm_guarded_stack_fault(larativa_gsf_state_t state, uint64_t cr2,
+                                    uint64_t rip, uint64_t recovery_rip) {
+    g_guarded_stack_fault_expectation.state = state;
+    g_guarded_stack_fault_expectation.test_context_active = true;
+    g_guarded_stack_fault_expectation.consumed = false;
+    g_guarded_stack_fault_expectation.expected_cr2 = cr2;
+    g_guarded_stack_fault_expectation.expected_rip = rip;
+    g_guarded_stack_fault_expectation.recovery_rip = recovery_rip;
+}
+static bool guarded_stack_fault_probe_test(void) {
+    larativa_memory_stats_t before = {0}, after_create = {0}, after_destroy = {0};
+    larativa_guarded_stack_t stack = {0};
+    larativa_phys_get_stats(&before);
+    uint64_t tag_before = larativa_phys_active_tag_count("guarded-stack");
+    if (tag_before != 0 || !larativa_guarded_stack_create(2u, &stack)) {
+        larativa_serial_write("[FAIL] M3 guarded-stack fault probe allocation failed.\n");
+        return false;
+    }
+    const uint64_t low_guard = stack.guard_low, high_guard = stack.guard_high;
+    (void)after_destroy;
+    larativa_phys_get_stats(&after_create);
+    volatile uint8_t *first = (volatile uint8_t *)(uintptr_t)stack.stack_base;
+    volatile uint8_t *last = (volatile uint8_t *)(uintptr_t)(stack.stack_top - 1u);
+    *first = 0xA5u; *last = 0x5Au;
+    if (*first != 0xA5u || *last != 0x5Au || !larativa_guarded_stack_verify(&stack)) {
+        larativa_serial_write("[FAIL] M3 guarded-stack normal-page pattern/translation check failed.\n");
+        return false;
+    }
+    arm_guarded_stack_fault(LARATIVA_GSF_EXPECT_LOW_GUARD, low_guard,
+        (uint64_t)(uintptr_t)larativa_guarded_stack_probe_low_fault,
+        (uint64_t)(uintptr_t)larativa_guarded_stack_probe_low_recovery);
+#ifdef LARATIVA_GUARDED_STACK_FAULT_NEGATIVE
+    (void)high_guard;
+    uint64_t negative_probe = low_guard + 16u;
+    larativa_serial_write("[INFO] M3_GUARDED_STACK_NEGATIVE expected_cr2=");
+    larativa_serial_write_hex64(low_guard);
+    larativa_serial_write(" probe_cr2=");
+    larativa_serial_write_hex64(negative_probe);
+    larativa_serial_write(" probe_rip=");
+    larativa_serial_write_hex64((uint64_t)(uintptr_t)larativa_guarded_stack_probe_low_fault);
+    larativa_serial_write("\n");
+    larativa_guarded_stack_probe_low(negative_probe);
+    larativa_serial_write("[FAIL] M3 negative CR2 mismatch was unexpectedly recovered.\n");
+    return false;
+#else
+    larativa_guarded_stack_probe_low(low_guard);
+    if (g_guarded_stack_fault_expectation.state != LARATIVA_GSF_LOW_RECOVERED ||
+        !g_guarded_stack_fault_expectation.consumed) return false;
+    larativa_serial_write("[PASS] M3_GUARDED_STACK_LOW_FAULT cr2=");
+    larativa_serial_write_hex64(low_guard);
+    larativa_serial_write(" error=0\n");
+    arm_guarded_stack_fault(LARATIVA_GSF_EXPECT_HIGH_GUARD, high_guard,
+        (uint64_t)(uintptr_t)larativa_guarded_stack_probe_high_fault,
+        (uint64_t)(uintptr_t)larativa_guarded_stack_probe_high_recovery);
+    larativa_guarded_stack_probe_high(high_guard);
+    if (g_guarded_stack_fault_expectation.state != LARATIVA_GSF_COMPLETE ||
+        !g_guarded_stack_fault_expectation.consumed) return false;
+    g_guarded_stack_fault_expectation.test_context_active = false;
+    g_guarded_stack_fault_expectation.state = LARATIVA_GSF_DISARMED;
+    larativa_serial_write("[PASS] M3_GUARDED_STACK_HIGH_FAULT cr2=");
+    larativa_serial_write_hex64(high_guard);
+    larativa_serial_write(" error=0\n");
+    larativa_serial_write("[PASS] M3_GUARDED_STACK_RECOVERY low=1 high=1 unexpected=0\n");
+    if (!larativa_guarded_stack_destroy(&stack)) return false;
+    larativa_phys_get_stats(&after_destroy);
+    bool persistent_records_monotonic =
+        after_destroy.persistent_records >= before.persistent_records;
+    uint64_t persistent_page_table_bytes = persistent_records_monotonic
+        ? (after_destroy.persistent_records - before.persistent_records) * LARATIVA_PAGE_SIZE
+        : UINT64_MAX;
+    bool accounting_ok = persistent_records_monotonic &&
+        before.free_bytes >= after_create.free_bytes &&
+        before.free_bytes - after_create.free_bytes >= 2u * LARATIVA_PAGE_SIZE &&
+        after_destroy.free_bytes >= after_create.free_bytes &&
+        after_destroy.free_bytes - after_create.free_bytes >= 2u * LARATIVA_PAGE_SIZE &&
+        before.free_bytes >= after_destroy.free_bytes &&
+        before.free_bytes - after_destroy.free_bytes == persistent_page_table_bytes;
+    bool cleanup_ok = larativa_phys_active_tag_count("guarded-stack") == tag_before &&
+        !larativa_guarded_stack_is_guard_address(low_guard) &&
+        !larativa_guarded_stack_is_guard_address(high_guard) &&
+        !stack.active && !stack.mapped;
+    if (!accounting_ok || !cleanup_ok) {
+        larativa_serial_write("[FAIL] M3 guarded-stack allocator accounting/cleanup failed.\n");
+        return false;
+    }
+    larativa_serial_write("[PASS] M3_GUARDED_STACK_CLEANUP free_before=");
+    larativa_serial_write_u64(before.free_bytes);
+    larativa_serial_write(" free_after_create=");
+    larativa_serial_write_u64(after_create.free_bytes);
+    larativa_serial_write(" free_after_destroy=");
+    larativa_serial_write_u64(after_destroy.free_bytes);
+    larativa_serial_write(" persistent_page_table_bytes=");
+    larativa_serial_write_u64(persistent_page_table_bytes);
+    larativa_serial_write("\n");
+    larativa_serial_write("[PASS] M3_GUARDED_STACK_ACCEPTANCE low=1 high=1 recovery=1 cleanup=1\n");
+    return true;
+#endif
+}
+#endif
+
+
 #ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 static void test_zero_bytes(void *memory, uint64_t length) {
     volatile uint8_t *bytes = (volatile uint8_t *)memory;
@@ -103,7 +228,10 @@ bool larativa_memory_self_test(void) {
         return false;
     }
     larativa_serial_write("[PASS] Low/high guard pages remain unmapped; stack pages mapped.\n");
-    larativa_serial_write("[INFO] Tests validate mappings, not an actual stack-overflow exception yet.\n");
+    larativa_serial_write("[INFO] Guard-page probe uses the normal kernel stack; this is not an actual stack-overflow test.\n");
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+    if (!guarded_stack_fault_probe_test()) return false;
+#endif
     return true;
 }
 

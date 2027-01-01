@@ -99,6 +99,10 @@ clang -std=c11 -Wall -Wextra -Werror -I"$TMP" \
 python3 "$ROOT/tools/check_elf64_spawn_lifecycle.py"
 python3 "$ROOT/tools/check_reaper_baseline.py"
 
+clang -std=c11 -Wall -Wextra -Werror \
+  "$ROOT/tests/test_guarded_stack_fault_classifier.c" -o "$TMP/test_guarded_stack_fault_classifier"
+"$TMP/test_guarded_stack_fault_classifier"
+
 python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
 python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"
 bash "$ROOT/tests/test_larafs_runner_source_identity.sh"

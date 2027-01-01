@@ -15,6 +15,16 @@ case "$MEMORY_BOUNDARY_TEST" in 0|1) ;; *) echo 'LARATIVA_MEMORY_BOUNDARY_TEST m
 if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
   COMMON+=(-DLARATIVA_MEMORY_BOUNDARY_TEST=1)
 fi
+GUARDED_STACK_FAULT_TEST="${LARATIVA_GUARDED_STACK_FAULT_TEST:-0}"
+case "$GUARDED_STACK_FAULT_TEST" in 0|1) ;; *) echo 'LARATIVA_GUARDED_STACK_FAULT_TEST must be 0 or 1' >&2; exit 1 ;; esac
+GUARDED_STACK_FAULT_NEGATIVE="${LARATIVA_GUARDED_STACK_FAULT_NEGATIVE:-0}"
+case "$GUARDED_STACK_FAULT_NEGATIVE" in 0|1) ;; *) echo 'LARATIVA_GUARDED_STACK_FAULT_NEGATIVE must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$GUARDED_STACK_FAULT_NEGATIVE" == "1" && "$GUARDED_STACK_FAULT_TEST" != "1" ]]; then
+  echo 'LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 requires LARATIVA_GUARDED_STACK_FAULT_TEST=1' >&2
+  exit 1
+fi
+if [[ "$GUARDED_STACK_FAULT_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_GUARDED_STACK_FAULT_TEST=1); fi
+if [[ "$GUARDED_STACK_FAULT_NEGATIVE" == "1" ]]; then COMMON+=(-DLARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1); fi
 PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
 case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
@@ -147,6 +157,9 @@ ASSEMBLY_SOURCES=(
 if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
   ASSEMBLY_SOURCES+=("$ROOT/kernel/process/memory_boundary_test.S")
 fi
+if [[ "$GUARDED_STACK_FAULT_TEST" == "1" ]]; then
+  ASSEMBLY_SOURCES+=("$ROOT/kernel/mm/guarded_stack_fault.S")
+fi
 for source in "${ASSEMBLY_SOURCES[@]}"; do
   relative="${source#"$ROOT"/}"
   object_name="${relative//\//_}"
@@ -176,7 +189,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.7"
+  echo "project-version: 0.10.8"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -188,6 +201,8 @@ fi
   echo "clock-validation-long: $CLOCK_VALIDATION_LONG"
   echo "elf-loader-smoke: $ELF_LOADER_SMOKE"
   echo "memory-boundary-test: $MEMORY_BOUNDARY_TEST"
+  echo "guarded-stack-fault-test: $GUARDED_STACK_FAULT_TEST"
+  echo "guarded-stack-fault-negative: $GUARDED_STACK_FAULT_NEGATIVE"
   echo "larafs-elf-reboot-test: $LARAFS_ELF_REBOOT_TEST"
   echo "elf-loader-first: $ELF_LOADER_FIRST"
   echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"

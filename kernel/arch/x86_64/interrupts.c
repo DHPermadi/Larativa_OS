@@ -109,6 +109,18 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(larativa
         return frame;
     }
 
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+    /* Recover only the exact one-shot supervisor Page Fault from the active test probe. */
+    if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
+        uint64_t recovery_rip = 0;
+        if (larativa_guarded_stack_fault_try_recover(frame->vector, frame->cs,
+                larativa_read_cr2(), frame->error_code, frame->rip, &recovery_rip)) {
+            frame->rip = recovery_rip;
+            return frame;
+        }
+    }
+#endif
+
     /* User-mode faults are security events and terminate only the offending task. */
     if (frame->vector < 32u && (frame->cs & 3u) == 3u &&
         frame->vector != 2u && frame->vector != 8u && frame->vector != 18u) {

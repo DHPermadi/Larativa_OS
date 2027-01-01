@@ -25,7 +25,7 @@
 /* A stopped/missing clock must not turn the boot-time trust gate into an
  * unbounded wait. The monotonic deadline is primary; this is the last resort
  * when the clock itself cannot advance or be sampled. */
-#define LARATIVA_CLOCK_VALIDATION_MAX_SPINS 100000000ULL
+#define LARATIVA_CLOCK_VALIDATION_MAX_SPINS 300000000ULL
 #define LARATIVA_CLOCK_VALIDATION_POLL_MASK 0x3FFULL
 
 typedef enum {

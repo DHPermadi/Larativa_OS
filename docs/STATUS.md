@@ -1,6 +1,6 @@
 # LARATIVA OS — Current Status (Prototype 0.10.7)
 
-Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`; HEAD repo bundle yang dipakai untuk perubahan Task 2 cocok dengan commit tersebut. Task 2 lulus source/build/host/static checks, tetapi gate QEMU+OVMF dua boot khusus ELF LaraFS belum dijalankan di workspace ini.
+Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`. Task 2 release gate QEMU/OVMF lulus pada run #8 (`52996022066`, commit workflow `229d924`), termasuk LaraFS persistence dua boot dan ELF ring-3 dari VFS. Task 2 bukan bagian dari acceptance M10 baru pada Prototype 0.10.7.
 
 ## Prototype 0.10.7 — M10 ring-3 memory-boundary hardening
 

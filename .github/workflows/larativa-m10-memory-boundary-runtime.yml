@@ -36,12 +36,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          SOURCE_COMMIT=7a422029503e41da9ec1c1f52bc562d917534651
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
+          git diff --quiet "$SOURCE_COMMIT" "$GITHUB_SHA" -- kernel build.sh build.ps1
+          # Check the checkout before the workflow creates any evidence files.
+          test -z "$(git status --porcelain)"
           mkdir -p m10-evidence
           EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
           printf 'NOT RUN\n' > "$EVIDENCE/host-static-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/desktop-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/ring3-boundary-verdict.txt"
-          SOURCE_COMMIT=7a422029503e41da9ec1c1f52bc562d917534651
           {
             echo "workflow_commit=$GITHUB_SHA"
             echo "implementation_commit=$SOURCE_COMMIT"
@@ -49,10 +54,6 @@ jobs:
             git rev-parse "$SOURCE_COMMIT"
             git status --short
           } > "$EVIDENCE/source-identity.txt"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor "$SOURCE_COMMIT" "$GITHUB_SHA"
-          git diff --quiet "$SOURCE_COMMIT" "$GITHUB_SHA" -- kernel build.sh build.ps1
-          test -z "$(git status --porcelain)"
           echo "PASS: workflow commit contains the exact 0.10.7 implementation source; only acceptance tooling differs."
       - name: Install pinned LLVM 17.0.6, QEMU, OVMF and screenshot support
         shell: bash

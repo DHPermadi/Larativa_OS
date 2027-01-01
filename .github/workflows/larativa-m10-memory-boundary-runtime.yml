@@ -95,7 +95,7 @@ jobs:
             sha256sum "$OVMF_CODE"
             echo "ovmf_vars=$OVMF_VARS"
             sha256sum "$OVMF_VARS"
-          } | tee "$GITHUB_WORKSPACE/m10-evidence/tool-versions-and-firmware.txt"
+          } | tee "$RUNNER_TEMP/m10-evidence/tool-versions-and-firmware.txt"
           echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
           echo "OVMF_VARS=$OVMF_VARS" >> "$GITHUB_ENV"
       - name: Run existing host tests and strict M10 static contracts
@@ -129,10 +129,10 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/run_m10_desktop_smoke_qemu.sh \
-            "$GITHUB_WORKSPACE/m10-evidence/BOOTX64-default.EFI" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-default.EFI" \
             "$OVMF_CODE" "$OVMF_VARS" \
-            "$GITHUB_WORKSPACE/m10-evidence/desktop"
-          printf 'PASS\n' > "$GITHUB_WORKSPACE/m10-evidence/desktop-verdict.txt"
+            "$RUNNER_TEMP/m10-evidence/desktop"
+          printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/desktop-verdict.txt"
       - name: Build opt-in adversarial ring-3 EFI
         id: boundary_build
         shell: bash
@@ -152,10 +152,10 @@ jobs:
         run: |
           set -euo pipefail
           bash tools/run_m10_memory_boundary_qemu.sh \
-            "$GITHUB_WORKSPACE/m10-evidence/BOOTX64-memory-boundary.EFI" \
+            "$RUNNER_TEMP/m10-evidence/BOOTX64-memory-boundary.EFI" \
             "$OVMF_CODE" "$OVMF_VARS" \
-            "$GITHUB_WORKSPACE/m10-evidence/ring3-boundary"
-          printf 'PASS\n' > "$GITHUB_WORKSPACE/m10-evidence/ring3-boundary-verdict.txt"
+            "$RUNNER_TEMP/m10-evidence/ring3-boundary"
+          printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/ring3-boundary-verdict.txt"
       - name: Finalize small checksummed evidence package
         if: always()
         shell: bash

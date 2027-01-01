@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - larativa-0.10.9-ist-foundation
     paths:
       - ".github/workflows/larativa-m10-memory-boundary-runtime.yml"
       - "tools/run_m10_memory_boundary_qemu.sh"
@@ -45,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE_COMMIT=4645ffd10780c1b5648d509b75d4689f4c7f0a3f
+          BASE_COMMIT=9df07b95301eac095cf7b1376a7accf895e49a3e
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git rev-parse HEAD^)" = "$BASE_COMMIT"
           git diff --quiet "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md
@@ -230,7 +231,7 @@ jobs:
           done
           {
             echo "workflow_commit=$GITHUB_SHA"
-            echo "implementation_parent=4645ffd10780c1b5648d509b75d4689f4c7f0a3f"
+            echo "implementation_parent=9df07b95301eac095cf7b1376a7accf895e49a3e"
             echo "host_static=$(cat "$EVIDENCE/host-static-verdict.txt")"
             echo "desktop=$(cat "$EVIDENCE/desktop-verdict.txt")"
             echo "ring3_boundary=$(cat "$EVIDENCE/ring3-boundary-verdict.txt")"

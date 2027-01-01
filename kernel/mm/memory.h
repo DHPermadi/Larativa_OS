@@ -56,6 +56,23 @@ void larativa_phys_get_stats(larativa_memory_stats_t *out_stats);
 void larativa_phys_dump_stats(void);
 void larativa_phys_report_leaks(void);
 
+typedef enum {
+    LARATIVA_SECURITY_INHERITED_USER_MAPPING = 1,
+    LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID = 2,
+    LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST = 3,
+    LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED = 4,
+    LARATIVA_SECURITY_USER_PAGE_FAULT = 5,
+    LARATIVA_SECURITY_USER_GENERAL_PROTECTION = 6,
+    LARATIVA_SECURITY_USER_SYSCALL_POINTER = 7,
+    LARATIVA_SECURITY_USER_EXCEPTION = 8,
+    LARATIVA_SECURITY_EVENT_COUNT = 9
+} larativa_security_event_id_t;
+
+void larativa_security_log_event(uint32_t task_id, uint32_t violation,
+                                 uint64_t address, uint64_t detail,
+                                 const char *action);
+uint64_t larativa_security_event_count(uint32_t violation);
+
 bool larativa_vmm_init(void);
 bool larativa_vmm_enable_write_protect(void);
 bool larativa_vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
@@ -70,11 +87,13 @@ bool larativa_vmm_protect_range(uint64_t virtual_address, uint64_t page_count,
 bool larativa_vmm_translate(uint64_t virtual_address, uint64_t *physical_address,
                             uint64_t *effective_flags);
 uint64_t larativa_vmm_current_root(void);
-bool larativa_vmm_space_create(uint64_t *out_root);
+bool larativa_vmm_space_create(uint32_t requester_task_id, uint64_t *out_root);
 /* Base of the dynamically selected canonical lower-half user PML4 region. */
 uint64_t larativa_vmm_user_region_base(void);
 bool larativa_vmm_space_map_user_page(uint64_t root, uint64_t virtual_address,
                                       uint64_t physical_address, uint32_t flags);
+bool larativa_vmm_space_protect_user_page(uint64_t root, uint64_t virtual_address,
+                                          uint32_t flags);
 bool larativa_vmm_space_unmap_user_page(uint64_t root, uint64_t virtual_address,
                                         uint64_t *out_physical_address);
 bool larativa_vmm_space_destroy(uint64_t root);
@@ -93,6 +112,9 @@ bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_is_guard_address(uint64_t fault_address);
 
 bool larativa_memory_self_test(void);
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+bool larativa_vmm_boundary_self_test(void);
+#endif
 void larativa_memory_diagnostics_dump(void);
 
 #endif

@@ -7,6 +7,14 @@ bool larativa_process_create_demo_tasks(void);
 /* Loads a bounded static PIC ELF64 ET_DYN image without dynamic linking from kernel-readable memory. */
 uint32_t larativa_process_spawn_elf(const void *image, uint64_t image_size, const char *name);
 uint32_t larativa_process_spawn_elf_from_vfs(const char *path, const char *name);
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+uint32_t larativa_process_spawn_memory_test_image(const uint8_t *image,
+                                                   uint64_t image_size,
+                                                   const char *name,
+                                                   uint64_t patch_offset,
+                                                   uint64_t patch_value,
+                                                   uint64_t private_page_offset);
+#endif
 uint32_t larativa_process_spawn_demo_task(const char *name);
 bool larativa_process_reap_task(uint32_t task_id, uint64_t address_space_root);
 void larativa_process_reap_orphaned(void);

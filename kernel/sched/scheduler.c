@@ -507,7 +507,15 @@ uint32_t larativa_scheduler_count_unreaped_boot_tasks_before(uint32_t exclusive_
 larativa_interrupt_frame_t *larativa_scheduler_exit_current_from_interrupt(larativa_interrupt_frame_t *frame) {
     if (!frame || !g_scheduler_active || g_current_task == LARATIVA_TASK_BOOTSTRAP_ID ||
         g_current_task >= g_task_count) return frame;
-    g_task_records[g_current_task].state = TASK_DEAD;
+    larativa_task_record_t *task = &g_task_records[g_current_task];
+    if (task->user_mode) {
+        larativa_serial_write("[PROC] RING3_EXIT task=");
+        larativa_serial_write_u64(task->id);
+        larativa_serial_write(" name=");
+        larativa_serial_write(task->name);
+        larativa_serial_write("\n");
+    }
+    task->state = TASK_DEAD;
     return schedule_from_frame(frame);
 }
 

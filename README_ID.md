@@ -1,4 +1,6 @@
-# LARATIVA OS — Prototype 0.10.6 (Task 2 Gate and Release Tooling)
+# LARATIVA OS — Prototype 0.10.7 (M10 Ring-3 Memory Boundary Hardening)
+Prototype 0.10.7 memperketat boundary memori kernel/aplikasi ring-3: inherited effective-USER page-table mappings diaudit sebelum root proses diterbitkan; global VMM mapping API menjadi supervisor-only; USER mapping hanya lewat API address-space proses di PML4 slot privat; effective U/S, RW, dan NX dihitung dari seluruh level page-table; serta denial/fault aplikasi dicatat dengan marker `[SECURITY]`. Negative-test fixtures hanya masuk build ketika `LARATIVA_MEMORY_BOUNDARY_TEST=1`; EFI normal tidak menyertakannya. File permission, capability filesystem, IPC syscall, pemisahan GUI, Secure Boot, IOMMU/DMA isolation, dan hardware security tidak termasuk rilis ini. QEMU/OVMF acceptance dan hardware acceptance harus dinilai terpisah.
+
 
 Rilis 0.10.6 adalah pemeliharaan tooling untuk Task 2 yang diperkenalkan pada 0.10.5. Kernel tetap memuat ELF64 static PIC dari file VFS di LaraFS dengan batas file 1 MiB, pembacaan penuh sebelum parsing, validasi inode/ukuran, dan cleanup buffer sementara. Perubahan 0.10.6 tidak menambahkan fitur kernel atau memulai Task 3.
 

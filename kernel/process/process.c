@@ -48,6 +48,13 @@ typedef struct {
 static larativa_process_record_t g_process_records[LARATIVA_MAX_PROCESS_RECORDS];
 static uint64_t g_process_reaped_count;
 
+static uint32_t pending_process_identity(const larativa_process_record_t *record) {
+    if (!record || record < g_process_records ||
+        record >= g_process_records + LARATIVA_MAX_PROCESS_RECORDS)
+        return 0x80000000u;
+    return 0x80000000u | (uint32_t)(record - g_process_records + 1u);
+}
+
 static void zero_bytes(void *ptr, uint64_t length) {
     volatile uint8_t *bytes = (volatile uint8_t *)ptr;
     for (uint64_t i = 0; i < length; ++i) bytes[i] = 0;
@@ -158,7 +165,7 @@ uint32_t larativa_process_spawn_demo_task(const char *name) {
     /* Microsoft x64 entry ABI: RSP is 8 mod 16 and has a synthetic return slot. */
     *((volatile uint64_t *)(uintptr_t)(record->stack_phys + LARATIVA_PAGE_SIZE - 8u)) = 0;
 
-    if (!larativa_vmm_space_create(&record->root)) goto fail;
+    if (!larativa_vmm_space_create(pending_process_identity(record), &record->root)) goto fail;
     record->root_created = true;
     uint64_t user_region = larativa_vmm_user_region_base();
     if (!user_region || user_region > UINT64_MAX - USER_STACK_OFFSET - LARATIVA_PAGE_SIZE)
@@ -272,7 +279,7 @@ uint32_t larativa_process_spawn_elf(const void *image, uint64_t image_size, cons
 
     /* space_create selects the free PML4 user slot. The user-region base is
        undefined until this succeeds; never query it before creating the root. */
-    if (!larativa_vmm_space_create(&record->root)) {
+    if (!larativa_vmm_space_create(pending_process_identity(record), &record->root)) {
         failure_reason = "could not create isolated address space or select a free user PML4 slot";
         goto fail;
     }
@@ -528,5 +535,102 @@ void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
     larativa_serial_write("[PASS] Process reaper: 1000 create/exit cycles; free physical bytes returned to baseline.\n");
 #endif
     larativa_scheduler_task_exit();
+}
+#endif
+
+
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+uint32_t larativa_process_spawn_memory_test_image(const uint8_t *image,
+                                                   uint64_t image_size,
+                                                   const char *name,
+                                                   uint64_t patch_offset,
+                                                   uint64_t patch_value,
+                                                   uint64_t private_page_offset) {
+    if (!image || image_size == 0u || image_size > LARATIVA_PAGE_SIZE ||
+        !larativa_vmm_nx_available()) return UINT32_MAX;
+    uint64_t irq_flags = larativa_irq_save();
+    larativa_process_record_t *record = reserve_record();
+    if (!record) {
+        larativa_irq_restore(irq_flags);
+        return UINT32_MAX;
+    }
+    if (patch_offset != UINT64_MAX &&
+        (patch_offset > image_size || sizeof(uint64_t) > image_size - patch_offset))
+        goto boundary_fail;
+
+    record->code_phys = larativa_phys_alloc_pages(1u, 1u, "memory-boundary-test-code", false);
+    if (!record->code_phys) goto boundary_fail;
+    record->code_allocated = true;
+    record->stack_phys = larativa_phys_alloc_pages(1u, 1u, "memory-boundary-test-stack", false);
+    if (!record->stack_phys) goto boundary_fail;
+    record->stack_allocated = true;
+    zero_bytes((void *)(uintptr_t)record->code_phys, LARATIVA_PAGE_SIZE);
+    zero_bytes((void *)(uintptr_t)record->stack_phys, LARATIVA_PAGE_SIZE);
+    copy_bytes((void *)(uintptr_t)record->code_phys, image, image_size);
+
+    if (!larativa_vmm_space_create(pending_process_identity(record), &record->root))
+        goto boundary_fail;
+    record->root_created = true;
+    uint64_t user_region = larativa_vmm_user_region_base();
+    if (!user_region || user_region > UINT64_MAX - (1ULL << 39)) goto boundary_fail;
+
+    record->code_va = user_region;
+    record->stack_va = user_region + USER_STACK_OFFSET;
+    if (patch_offset != UINT64_MAX) {
+        uint64_t value = patch_value;
+        if (patch_value == UINT64_MAX) value = user_region;
+        else if (patch_value == UINT64_MAX - 1u) {
+            uint64_t target_offset = private_page_offset ? private_page_offset : 0x20000ULL;
+            if (user_region > UINT64_MAX - target_offset) goto boundary_fail;
+            value = user_region + target_offset;
+        }
+        *((volatile uint64_t *)(uintptr_t)(record->code_phys + patch_offset)) = value;
+    }
+
+    if (!larativa_vmm_space_map_user_page(record->root, record->code_va, record->code_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_EXEC)) goto boundary_fail;
+    record->code_mapped = true;
+    if (!larativa_vmm_space_map_user_page(record->root, record->stack_va, record->stack_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_WRITE)) goto boundary_fail;
+    record->stack_mapped = true;
+
+    if (private_page_offset != 0u) {
+        if ((private_page_offset & (LARATIVA_PAGE_SIZE - 1u)) != 0u ||
+            private_page_offset < 0x20000u ||
+            private_page_offset > (1ULL << 39) - LARATIVA_PAGE_SIZE ||
+            record->elf_page_count >= LARATIVA_PROCESS_MAX_ELF_PAGES)
+            goto boundary_fail;
+        larativa_process_page_t *page = &record->elf_pages[record->elf_page_count++];
+        page->virtual_address = user_region + private_page_offset;
+        page->physical_address = larativa_phys_alloc_pages(1u, 1u, "memory-boundary-test-private", false);
+        if (!page->physical_address) goto boundary_fail;
+        page->allocated = true;
+        zero_bytes((void *)(uintptr_t)page->physical_address, LARATIVA_PAGE_SIZE);
+        if (!larativa_vmm_space_map_user_page(record->root, page->virtual_address,
+                                              page->physical_address,
+                                              LARATIVA_VM_USER | LARATIVA_VM_WRITE))
+            goto boundary_fail;
+        page->mapped = true;
+    }
+
+    uint64_t user_stack_top = record->stack_va + LARATIVA_PAGE_SIZE;
+    record->task_id = larativa_scheduler_create_user_task(name ? name : "memory-boundary",
+        record->root, record->code_va, record->stack_va, user_stack_top - 8u);
+    if (record->task_id == UINT32_MAX) goto boundary_fail;
+    record->active = true;
+    larativa_irq_restore(irq_flags);
+    larativa_serial_write("[SECURITY-TEST] Spawned fixture ");
+    larativa_serial_write(name ? name : "memory-boundary");
+    larativa_serial_write(" task=");
+    larativa_serial_write_u64(record->task_id);
+    larativa_serial_write("\n");
+    return record->task_id;
+
+boundary_fail:
+    if (!release_record_resources(record))
+        larativa_serial_write("[SECURITY] decision=DENY task=4294967295 violation=TEST_FIXTURE_ROLLBACK address=0 detail=0 action=RETAIN_FOR_REAPER\n");
+    else clear_record(record);
+    larativa_irq_restore(irq_flags);
+    return UINT32_MAX;
 }
 #endif

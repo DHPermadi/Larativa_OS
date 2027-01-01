@@ -11,7 +11,7 @@ ps = read("build.ps1")
 elf_runner = read("tools/run_elf64_loader_qemu.sh")
 reaper_runner = read("tools/run_elf_reaper_stress_qemu.sh") if (root / "tools/run_elf_reaper_stress_qemu.sh").exists() else ""
 checks = {
-    "ELF address space is created before querying user-region base": proc.index("larativa_vmm_space_create(&record->root)", proc.index("larativa_process_spawn_elf")) < proc.index("larativa_vmm_user_region_base()", proc.index("larativa_process_spawn_elf")),
+    "ELF address space is created before querying user-region base": proc.index("larativa_vmm_space_create(pending_process_identity(record), &record->root)", proc.index("larativa_process_spawn_elf")) < proc.index("larativa_vmm_user_region_base()", proc.index("larativa_process_spawn_elf")),
     "new root ownership flag set before user-region base lookup": proc.index("record->root_created = true", proc.index("larativa_process_spawn_elf")) < proc.index("larativa_vmm_user_region_base()", proc.index("larativa_process_spawn_elf")),
     "spawn failures log differentiated reasons": all(x in proc for x in ("invalid image pointer or empty image", "process ownership table is full", "ELF header or PT_LOAD layout rejected", "could not create isolated address space", "could not allocate or map a PT_LOAD page", "scheduler task capacity")),
     "scheduler supports 32 task slots for combined test configurations": "#define LARATIVA_MAX_TASKS 32u" in sched,

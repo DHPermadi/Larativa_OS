@@ -10,6 +10,11 @@ COMMON=(--target=x86_64-pc-win32-coff -std=c11 -O2 -ffreestanding
   -fno-stack-protector -fno-builtin -fno-unwind-tables
   -fno-asynchronous-unwind-tables -mno-red-zone -mgeneral-regs-only
   -Wall -Wextra -Werror -I"$ROOT/kernel/include" -I"$ROOT/kernel/arch/x86_64" -I"$ROOT/kernel/process" -I"$BUILD")
+MEMORY_BOUNDARY_TEST="${LARATIVA_MEMORY_BOUNDARY_TEST:-0}"
+case "$MEMORY_BOUNDARY_TEST" in 0|1) ;; *) echo 'LARATIVA_MEMORY_BOUNDARY_TEST must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
+  COMMON+=(-DLARATIVA_MEMORY_BOUNDARY_TEST=1)
+fi
 PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
 case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
@@ -112,6 +117,9 @@ SOURCES=(
   "$ROOT/kernel/mm/diagnostics.c"
   "$ROOT/kernel/mm/protect_image.c"
 )
+if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
+  SOURCES+=("$ROOT/kernel/process/memory_boundary_tests.c")
+fi
 if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
   python3 "$ROOT/tools/generate_elf_smoke_image.py" \
     --binary-output "$BUILD/ELF_SMOKE_IMAGE.ELF" \
@@ -132,9 +140,14 @@ for source in "${SOURCES[@]}"; do
 done
 USER_DEMO_VARIANT="${LARATIVA_USER_DEMO_VARIANT:-1}"
 case "$USER_DEMO_VARIANT" in 1|2|3) ;; *) echo 'LARATIVA_USER_DEMO_VARIANT must be 1, 2, or 3' >&2; exit 1 ;; esac
-for source in \
-  "$ROOT/kernel/arch/x86_64/descriptor_load.S" \
-  "$ROOT/kernel/arch/x86_64/interrupt_stubs.S"; do
+ASSEMBLY_SOURCES=(
+  "$ROOT/kernel/arch/x86_64/descriptor_load.S"
+  "$ROOT/kernel/arch/x86_64/interrupt_stubs.S"
+)
+if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
+  ASSEMBLY_SOURCES+=("$ROOT/kernel/process/memory_boundary_test.S")
+fi
+for source in "${ASSEMBLY_SOURCES[@]}"; do
   relative="${source#"$ROOT"/}"
   object_name="${relative//\//_}"
   object="$BUILD/${object_name%.*}.obj"
@@ -163,7 +176,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.6"
+  echo "project-version: 0.10.7"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -174,6 +187,7 @@ fi
   echo "reaper-stress-fast: $REAPER_STRESS_FAST"
   echo "clock-validation-long: $CLOCK_VALIDATION_LONG"
   echo "elf-loader-smoke: $ELF_LOADER_SMOKE"
+  echo "memory-boundary-test: $MEMORY_BOUNDARY_TEST"
   echo "larafs-elf-reboot-test: $LARAFS_ELF_REBOOT_TEST"
   echo "elf-loader-first: $ELF_LOADER_FIRST"
   echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"

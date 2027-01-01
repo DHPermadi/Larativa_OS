@@ -109,9 +109,21 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(larativa
         return frame;
     }
 
-    /* User-mode faults terminate only the offending process; kernel faults remain fatal. */
+    /* User-mode faults are security events and terminate only the offending task. */
     if (frame->vector < 32u && (frame->cs & 3u) == 3u &&
         frame->vector != 2u && frame->vector != 8u && frame->vector != 18u) {
+        uint32_t task_id = larativa_scheduler_current_task_id();
+        uint32_t violation = LARATIVA_SECURITY_USER_EXCEPTION;
+        uint64_t fault_address = frame->rip;
+        if (frame->vector == 14u) {
+            violation = LARATIVA_SECURITY_USER_PAGE_FAULT;
+            fault_address = larativa_read_cr2();
+        } else if (frame->vector == 13u) {
+            violation = LARATIVA_SECURITY_USER_GENERAL_PROTECTION;
+        }
+        larativa_security_log_event(task_id, violation, fault_address,
+                                    (frame->vector << 32) | (frame->error_code & 0xFFFFFFFFULL),
+                                    "TERMINATE_TASK");
         larativa_serial_write("[PROC-FAULT] Ring-3 process fault; terminating task. vector=");
         larativa_serial_write_u64(frame->vector);
         if (frame->vector == 14u) {

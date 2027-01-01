@@ -2,6 +2,7 @@
 #include "user_layout.h"
 #include "../include/larativa_kernel.h"
 #include "../arch/x86_64/cpu.h"
+#include "../sched/scheduler.h"
 
 #define PAGE_PRESENT (1ULL << 0)
 #define PAGE_WRITE   (1ULL << 1)
@@ -37,6 +38,59 @@ static bool g_write_protect_enabled;
 #define LARATIVA_MAX_PAGE_TABLE_PAGES 4096u
 static uint64_t g_page_table_pages[LARATIVA_MAX_PAGE_TABLE_PAGES];
 static uint32_t g_page_table_page_count;
+typedef struct {
+    uint64_t physical;
+    uint32_t level;
+} audit_page_seen_t;
+static audit_page_seen_t g_audit_seen_pages[LARATIVA_MAX_PAGE_TABLE_PAGES];
+static uint32_t g_audit_seen_count;
+static uint64_t g_security_event_counts[LARATIVA_SECURITY_EVENT_COUNT];
+
+static const char *security_violation_name(uint32_t violation) {
+    switch (violation) {
+        case LARATIVA_SECURITY_INHERITED_USER_MAPPING: return "INHERITED_USER_MAPPING";
+        case LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID: return "INHERITED_PAGE_TABLE_INVALID";
+        case LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST: return "KERNEL_USER_MAPPING_REQUEST";
+        case LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED: return "PROCESS_USER_MAPPING_REJECTED";
+        case LARATIVA_SECURITY_USER_PAGE_FAULT: return "RING3_PAGE_FAULT";
+        case LARATIVA_SECURITY_USER_GENERAL_PROTECTION: return "RING3_GENERAL_PROTECTION";
+        case LARATIVA_SECURITY_USER_SYSCALL_POINTER: return "SYSCALL_WRITE_POINTER";
+        case LARATIVA_SECURITY_USER_EXCEPTION: return "RING3_EXCEPTION";
+        default: return "UNKNOWN";
+    }
+}
+
+void larativa_security_log_event(uint32_t task_id, uint32_t violation,
+                                uint64_t address, uint64_t detail,
+                                const char *action) {
+    if (violation < LARATIVA_SECURITY_EVENT_COUNT)
+        ++g_security_event_counts[violation];
+    larativa_serial_write("[SECURITY] decision=DENY task=");
+    larativa_serial_write_u64(task_id);
+    larativa_serial_write(" violation=");
+    larativa_serial_write(security_violation_name(violation));
+    larativa_serial_write(" address=");
+    larativa_serial_write_hex64(address);
+    larativa_serial_write(" detail=");
+    larativa_serial_write_hex64(detail);
+    larativa_serial_write(" action=");
+    larativa_serial_write(action ? action : "REJECT");
+    larativa_serial_write("\n");
+}
+
+uint64_t larativa_security_event_count(uint32_t violation) {
+    return violation < LARATIVA_SECURITY_EVENT_COUNT ? g_security_event_counts[violation] : 0;
+}
+
+static bool vm_flags_valid(uint32_t flags) {
+    const uint32_t allowed = LARATIVA_VM_WRITE | LARATIVA_VM_USER | LARATIVA_VM_EXEC |
+                             LARATIVA_VM_PWT | LARATIVA_VM_PCD;
+    return (flags & ~allowed) == 0;
+}
+
+static uint32_t current_security_task_id(void) {
+    return larativa_scheduler_current_task_id();
+}
 
 static bool is_canonical(uint64_t address) {
     uint64_t upper = address >> 48;
@@ -321,50 +375,132 @@ bool larativa_vmm_enable_write_protect(void) {
     return true;
 }
 
-bool larativa_vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
-                           uint32_t flags) {
-    if ((virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
+static bool map_page_internal(uint64_t virtual_address, uint64_t physical_address,
+                               uint32_t flags, bool process_user_mapping) {
+    uint32_t task_id = current_security_task_id();
+    if (!vm_flags_valid(flags) ||
+        (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
         (physical_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
         (physical_address & ~PAGE_ADDR_MASK) != 0 ||
-        ((flags & LARATIVA_VM_USER) && ((virtual_address >> 47) & 1ULL))) return false;
-    /* Once selected, the user PML4 slot is reserved against later kernel mappings.
-       Per-process roots may populate it through space_map_user_page(). */
-    if (!(flags & LARATIVA_VM_USER) && g_user_pml4_slot != LARATIVA_USER_PML4_SLOT_UNSET &&
-        g_current_root == g_kernel_root &&
-        ((virtual_address >> 39) & 0x1FFu) == g_user_pml4_slot) return false;
-    if (!(flags & LARATIVA_VM_EXEC) && !g_nx_available) return false;
+        !is_canonical(virtual_address)) {
+        if (flags & LARATIVA_VM_USER)
+            larativa_security_log_event(task_id,
+                process_user_mapping ? LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED
+                                     : LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST,
+                virtual_address, flags, "REJECT_INVALID_MAPPING_ARGUMENTS");
+        return false;
+    }
+
+    bool user = (flags & LARATIVA_VM_USER) != 0;
+    uint16_t pml4_slot = (uint16_t)((virtual_address >> 39) & 0x1FFu);
+    if (process_user_mapping) {
+        if (!user || !larativa_vmm_root_is_valid(g_current_root) ||
+            g_current_root == g_kernel_root ||
+            g_user_pml4_slot == LARATIVA_USER_PML4_SLOT_UNSET ||
+            pml4_slot != g_user_pml4_slot || ((virtual_address >> 47) & 1ULL) != 0 ||
+            ((flags & LARATIVA_VM_WRITE) && (flags & LARATIVA_VM_EXEC))) {
+            larativa_security_log_event(task_id, LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+                                        virtual_address, flags, "REJECT_USER_MAP");
+            return false;
+        }
+    } else {
+        if (user || g_current_root != g_kernel_root) {
+            larativa_security_log_event(task_id, LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST,
+                                        virtual_address, flags,
+                                        user ? "REJECT_KERNEL_USER_MAP" : "REJECT_NON_KERNEL_ROOT_MAP");
+            return false;
+        }
+        if (g_user_pml4_slot != LARATIVA_USER_PML4_SLOT_UNSET &&
+            pml4_slot == g_user_pml4_slot) {
+            larativa_security_log_event(task_id, LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST,
+                                        virtual_address, flags, "REJECT_RESERVED_USER_SLOT");
+            return false;
+        }
+    }
+    if (!(flags & LARATIVA_VM_EXEC) && !g_nx_available) {
+        if (process_user_mapping)
+            larativa_security_log_event(task_id, LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+                                        virtual_address, flags, "REJECT_NX_UNAVAILABLE");
+        return false;
+    }
     uint64_t *pte = NULL;
-    if (!get_leaf_entry(virtual_address, true, (flags & LARATIVA_VM_USER) != 0, (flags & LARATIVA_VM_EXEC) != 0, &pte)) return false;
-    if (*pte & PAGE_PRESENT) return false;
+    if (!get_leaf_entry(virtual_address, true, process_user_mapping,
+                        (flags & LARATIVA_VM_EXEC) != 0, &pte) ||
+        !pte || (*pte & PAGE_PRESENT)) {
+        if (process_user_mapping)
+            larativa_security_log_event(task_id, LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+                                        virtual_address, flags, "REJECT_USER_PAGE_TABLE_OR_OCCUPIED");
+        return false;
+    }
     *pte = physical_address | flags_to_pte(flags);
     larativa_invlpg(virtual_address);
     return true;
 }
 
+bool larativa_vmm_map_page(uint64_t virtual_address, uint64_t physical_address,
+                           uint32_t flags) {
+    return map_page_internal(virtual_address, physical_address, flags, false);
+}
+
+
 bool larativa_vmm_unmap_page(uint64_t virtual_address) {
-    if ((virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0) return false;
+    if (g_current_root != g_kernel_root ||
+        (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
+        !is_canonical(virtual_address)) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, 0, "REJECT_NON_KERNEL_UNMAP");
+        return false;
+    }
+    if (g_user_pml4_slot != LARATIVA_USER_PML4_SLOT_UNSET &&
+        ((virtual_address >> 39) & 0x1FFu) == g_user_pml4_slot) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, 0, "REJECT_KERNEL_UNMAP_USER_SLOT");
+        return false;
+    }
     if (!larativa_vmm_translate(virtual_address, NULL, NULL)) return false;
     uint64_t *pte = NULL;
-    if (!get_leaf_entry(virtual_address, true, false, false, &pte) || !(*pte & PAGE_PRESENT)) return false;
+    if (!get_leaf_entry(virtual_address, true, false, false, &pte) ||
+        !pte || !(*pte & PAGE_PRESENT)) return false;
     *pte = 0;
     larativa_invlpg(virtual_address);
     return true;
 }
 
+
 bool larativa_vmm_protect_page(uint64_t virtual_address, uint32_t flags) {
-    if ((virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
-        ((flags & LARATIVA_VM_USER) && ((virtual_address >> 47) & 1ULL))) return false;
+    if (g_current_root != g_kernel_root ||
+        !vm_flags_valid(flags) || (flags & LARATIVA_VM_USER) != 0 ||
+        (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
+        !is_canonical(virtual_address)) {
+        if (flags & LARATIVA_VM_USER)
+            larativa_security_log_event(current_security_task_id(),
+                LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST,
+                virtual_address, flags, "REJECT_KERNEL_PROTECT_USER");
+        return false;
+    }
+    if (g_user_pml4_slot != LARATIVA_USER_PML4_SLOT_UNSET &&
+        ((virtual_address >> 39) & 0x1FFu) == g_user_pml4_slot) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_KERNEL_USER_MAPPING_REQUEST,
+            virtual_address, flags, "REJECT_KERNEL_PROTECT_PRIVATE_SLOT");
+        return false;
+    }
     if (!(flags & LARATIVA_VM_EXEC) && !g_nx_available) return false;
     if (!larativa_vmm_translate(virtual_address, NULL, NULL)) return false;
     uint64_t *pte = NULL;
-    if (!get_leaf_entry(virtual_address, true, (flags & LARATIVA_VM_USER) != 0, (flags & LARATIVA_VM_EXEC) != 0, &pte) ||
-        !(*pte & PAGE_PRESENT)) return false;
+    if (!get_leaf_entry(virtual_address, true, false,
+                        (flags & LARATIVA_VM_EXEC) != 0, &pte) ||
+        !pte || !(*pte & PAGE_PRESENT)) return false;
     uint64_t address = *pte & PAGE_ADDR_MASK;
-    uint64_t retained = *pte & (PAGE_PWT | PAGE_PCD | PAGE_ACCESSED | PAGE_DIRTY | PAGE_GLOBAL | (1ULL << 7));
+    uint64_t retained = *pte & (PAGE_PWT | PAGE_PCD | PAGE_ACCESSED | PAGE_DIRTY |
+                                PAGE_GLOBAL | (1ULL << 7));
     *pte = address | retained | flags_to_pte(flags);
     larativa_invlpg(virtual_address);
     return true;
 }
+
 
 bool larativa_vmm_map_range(uint64_t virtual_address, uint64_t physical_address,
                             uint64_t page_count, uint32_t flags) {
@@ -408,6 +544,23 @@ bool larativa_vmm_protect_range(uint64_t virtual_address, uint64_t page_count,
     return true;
 }
 
+static uint64_t effective_mapping_flags(const uint64_t *entries, uint32_t count) {
+    uint64_t leaf = entries[count - 1u];
+    uint64_t result = leaf & ~PAGE_ADDR_MASK & ~(PAGE_WRITE | PAGE_USER | PAGE_NX);
+    bool writable = true;
+    bool user = true;
+    bool nx = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!(entries[i] & PAGE_WRITE)) writable = false;
+        if (!(entries[i] & PAGE_USER)) user = false;
+        if (entries[i] & PAGE_NX) nx = true;
+    }
+    if (writable) result |= PAGE_WRITE;
+    if (user) result |= PAGE_USER;
+    if (nx) result |= PAGE_NX;
+    return result;
+}
+
 bool larativa_vmm_translate(uint64_t virtual_address, uint64_t *physical_address,
                             uint64_t *effective_flags) {
     if (!is_canonical(virtual_address) || !g_vmm_ready) return false;
@@ -419,7 +572,10 @@ bool larativa_vmm_translate(uint64_t virtual_address, uint64_t *physical_address
     if (!(e3 & PAGE_PRESENT)) return false;
     if (e3 & PAGE_PS) {
         if (physical_address) *physical_address = (e3 & PAGE_1G_ADDR_MASK) | (virtual_address & 0x3FFFFFFFULL);
-        if (effective_flags) *effective_flags = e3 & ~PAGE_ADDR_MASK;
+        if (effective_flags) {
+            uint64_t permissions[] = {e4, e3};
+            *effective_flags = effective_mapping_flags(permissions, 2u);
+        }
         return true;
     }
     uint64_t *pd = table_pointer(e3);
@@ -427,14 +583,20 @@ bool larativa_vmm_translate(uint64_t virtual_address, uint64_t *physical_address
     if (!(e2 & PAGE_PRESENT)) return false;
     if (e2 & PAGE_PS) {
         if (physical_address) *physical_address = (e2 & PAGE_2M_ADDR_MASK) | (virtual_address & 0x1FFFFFULL);
-        if (effective_flags) *effective_flags = e2 & ~PAGE_ADDR_MASK;
+        if (effective_flags) {
+            uint64_t permissions[] = {e4, e3, e2};
+            *effective_flags = effective_mapping_flags(permissions, 3u);
+        }
         return true;
     }
     uint64_t *pt = table_pointer(e2);
     uint64_t e1 = pt[(virtual_address >> 12) & 0x1FFu];
     if (!(e1 & PAGE_PRESENT)) return false;
     if (physical_address) *physical_address = (e1 & PAGE_ADDR_MASK) | (virtual_address & 0xFFFULL);
-    if (effective_flags) *effective_flags = e1 & ~PAGE_ADDR_MASK;
+    if (effective_flags) {
+        uint64_t permissions[] = {e4, e3, e2, e1};
+        *effective_flags = effective_mapping_flags(permissions, 4u);
+    }
     return true;
 }
 
@@ -447,13 +609,117 @@ bool larativa_vmm_root_is_valid(uint64_t root) {
 }
 
 
-bool larativa_vmm_space_create(uint64_t *out_root) {
+static bool audit_mark_table(uint64_t table_physical, uint32_t level, bool *out_already_seen) {
+    if (!out_already_seen) return false;
+    *out_already_seen = false;
+    for (uint32_t i = 0; i < g_audit_seen_count; ++i) {
+        if (g_audit_seen_pages[i].physical != table_physical) continue;
+        /* A shared table may be reached through multiple VAs at the same level.
+           Reusing a physical table at a different level is an invalid page-table graph. */
+        if (g_audit_seen_pages[i].level != level) return false;
+        *out_already_seen = true;
+        return true;
+    }
+    if (g_audit_seen_count >= LARATIVA_MAX_PAGE_TABLE_PAGES) return false;
+    g_audit_seen_pages[g_audit_seen_count].physical = table_physical;
+    g_audit_seen_pages[g_audit_seen_count].level = level;
+    ++g_audit_seen_count;
+    return true;
+}
+
+/* Walk only paths whose effective U/S bit remains set at every level.
+   Supports 1 GiB and 2 MiB leaves as well as ordinary 4 KiB PTEs. */
+static bool audit_effective_user_subtree(uint64_t table_physical, uint32_t level,
+                                         uint64_t virtual_prefix,
+                                         bool *out_found_user,
+                                         uint64_t *out_user_address) {
+    if (!out_found_user) return false;
+    if (!table_physical || (table_physical & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
+        level == 0 || level > 3u) return false;
+    uint64_t mapped_table = 0;
+    uint64_t table_flags = 0;
+    if (!larativa_vmm_translate(table_physical, &mapped_table, &table_flags) ||
+        mapped_table != table_physical || (table_flags & PAGE_USER)) return false;
+    bool already_seen = false;
+    if (!audit_mark_table(table_physical, level, &already_seen)) return false;
+    if (already_seen) return true;
+
+    volatile uint64_t *table = (volatile uint64_t *)(uintptr_t)table_physical;
+    const uint32_t entry_shift = 12u + (9u * (level - 1u));
+    for (uint32_t index = 0; index < 512u; ++index) {
+        uint64_t entry = table[index];
+        if (!(entry & PAGE_PRESENT) || !(entry & PAGE_USER)) continue;
+        uint64_t address = virtual_prefix | ((uint64_t)index << entry_shift);
+        if (level == 1u || (entry & PAGE_PS)) {
+            *out_found_user = true;
+            if (out_user_address) *out_user_address = address;
+            return true;
+        }
+        if (!audit_effective_user_subtree(entry & PAGE_ADDR_MASK, level - 1u,
+                                          address, out_found_user, out_user_address))
+            return false;
+        if (*out_found_user) return true;
+    }
+    return true;
+}
+
+static bool audit_inherited_user_mappings(volatile uint64_t *source,
+                                          uint16_t private_slot,
+                                          uint64_t *out_bad_address,
+                                          uint64_t *out_bad_detail,
+                                          bool *out_bad_is_mapping) {
+    if (!source || !out_bad_is_mapping) return false;
+    *out_bad_is_mapping = false;
+    g_audit_seen_count = 0;
+    for (uint32_t slot = 0; slot < 512u; ++slot) {
+        if (slot == private_slot) continue;
+        uint64_t pml4_entry = source[slot];
+        if (!(pml4_entry & PAGE_PRESENT)) continue;
+        if (pml4_entry & PAGE_PS) {
+            if (out_bad_address) *out_bad_address = (uint64_t)slot << 39;
+            if (out_bad_detail) *out_bad_detail = ((uint64_t)slot << 32) | PAGE_PS;
+            return false;
+        }
+        if (!(pml4_entry & PAGE_USER)) continue;
+        uint64_t prefix = (uint64_t)slot << 39;
+        if (slot >= 256u) prefix |= 0xFFFF000000000000ULL;
+        bool found_user = false;
+        uint64_t bad_address = prefix;
+        if (!audit_effective_user_subtree(pml4_entry & PAGE_ADDR_MASK, 3u,
+                                          prefix, &found_user, &bad_address)) {
+            if (out_bad_address) *out_bad_address = prefix;
+            if (out_bad_detail) *out_bad_detail = ((uint64_t)slot << 32) | 0xBADu;
+            return false;
+        }
+        if (found_user) {
+            *out_bad_is_mapping = true;
+            if (out_bad_address) *out_bad_address = bad_address;
+            if (out_bad_detail) *out_bad_detail = slot;
+            return false;
+        }
+    }
+    return true;
+}
+
+bool larativa_vmm_space_create(uint32_t requester_task_id, uint64_t *out_root) {
     if (!out_root || !g_vmm_ready || g_user_space_count >= LARATIVA_MAX_USER_SPACES)
         return false;
+    *out_root = 0;
+    if (g_current_root != g_kernel_root ||
+        (larativa_read_cr3() & PAGE_ADDR_MASK) != g_kernel_root) {
+        larativa_security_log_event(requester_task_id,
+            LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID,
+            g_current_root, larativa_read_cr3() & PAGE_ADDR_MASK,
+            "REJECT_SPACE_CREATE_OUTSIDE_KERNEL_ROOT");
+        return false;
+    }
     volatile uint64_t *source = (volatile uint64_t *)(uintptr_t)g_kernel_root;
     if (g_user_pml4_slot == LARATIVA_USER_PML4_SLOT_UNSET) {
         if (!larativa_vmm_select_user_pml4_slot(source, &g_user_pml4_slot)) {
             larativa_serial_write("[MMU] No free canonical user PML4 slot is available.\n");
+            larativa_security_log_event(requester_task_id,
+                LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID, g_kernel_root, 0,
+                "REJECT_ADDRESS_SPACE_NO_SLOT");
             return false;
         }
         larativa_serial_write("[MMU] Selected free user PML4 slot ");
@@ -462,18 +728,44 @@ bool larativa_vmm_space_create(uint64_t *out_root) {
     }
     if (source[g_user_pml4_slot] & PAGE_PRESENT) {
         larativa_serial_write("[MMU] Selected user PML4 slot became occupied; refusing address-space clone.\n");
+        larativa_security_log_event(requester_task_id,
+            LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID,
+            (uint64_t)g_user_pml4_slot << 39, source[g_user_pml4_slot],
+            "REJECT_ADDRESS_SPACE_SLOT_OCCUPIED");
+        return false;
+    }
+
+    uint64_t bad_user_address = 0;
+    uint64_t bad_detail = 0;
+    bool bad_is_mapping = false;
+    if (!audit_inherited_user_mappings(source, g_user_pml4_slot,
+                                       &bad_user_address, &bad_detail, &bad_is_mapping)) {
+        larativa_security_log_event(requester_task_id,
+            bad_is_mapping ? LARATIVA_SECURITY_INHERITED_USER_MAPPING
+                           : LARATIVA_SECURITY_INHERITED_PAGE_TABLE_INVALID,
+            bad_user_address, bad_detail,
+            bad_is_mapping ? "REJECT_ADDRESS_SPACE_USER_MAPPING"
+                           : "REJECT_ADDRESS_SPACE_INVALID_TABLE");
+        larativa_serial_write("[MMU] Refusing process root: inherited page-table audit failed.\n");
         return false;
     }
 
     uint64_t root_phys = allocate_table_page();
     if (!root_phys) return false;
     volatile uint64_t *destination = (volatile uint64_t *)(uintptr_t)root_phys;
-    for (uint32_t i = 0; i < 512u; ++i)
-        destination[i] = (i == g_user_pml4_slot) ? 0u : source[i];
+    for (uint32_t i = 0; i < 512u; ++i) {
+        if (i == g_user_pml4_slot) {
+            destination[i] = 0;
+        } else {
+            /* Inherited kernel/firmware mappings remain supervisor-only in every process root. */
+            destination[i] = source[i] & ~PAGE_USER;
+        }
+    }
     g_user_space_roots[g_user_space_count++] = root_phys;
     *out_root = root_phys;
     return true;
 }
+
 
 uint64_t larativa_vmm_user_region_base(void) {
     if (g_user_pml4_slot == LARATIVA_USER_PML4_SLOT_UNSET) return 0;
@@ -483,19 +775,62 @@ uint64_t larativa_vmm_user_region_base(void) {
 bool larativa_vmm_space_map_user_page(uint64_t root, uint64_t virtual_address,
                                       uint64_t physical_address, uint32_t flags) {
     if (!larativa_vmm_root_is_valid(root) || root == g_kernel_root ||
+        root == g_current_root || (larativa_read_cr3() & PAGE_ADDR_MASK) == root ||
         g_user_pml4_slot == LARATIVA_USER_PML4_SLOT_UNSET ||
-        !(flags & LARATIVA_VM_USER) ||
+        !(flags & LARATIVA_VM_USER) || !vm_flags_valid(flags) ||
+        ((flags & LARATIVA_VM_WRITE) && (flags & LARATIVA_VM_EXEC)) ||
         ((virtual_address >> 39) & 0x1FFu) != g_user_pml4_slot ||
         ((virtual_address >> 47) & 1ULL) != 0 ||
         (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
-        (physical_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0)
+        (physical_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, flags, "REJECT_USER_MAP");
         return false;
+    }
     uint64_t saved_root = g_current_root;
     g_current_root = root;
-    bool result = larativa_vmm_map_page(virtual_address, physical_address, flags);
+    bool result = map_page_internal(virtual_address, physical_address, flags, true);
     g_current_root = saved_root;
     return result;
 }
+
+bool larativa_vmm_space_protect_user_page(uint64_t root, uint64_t virtual_address,
+                                          uint32_t flags) {
+    if (!larativa_vmm_root_is_valid(root) || root == g_kernel_root ||
+        root == g_current_root || (larativa_read_cr3() & PAGE_ADDR_MASK) == root ||
+        g_user_pml4_slot == LARATIVA_USER_PML4_SLOT_UNSET ||
+        !(flags & LARATIVA_VM_USER) || !vm_flags_valid(flags) ||
+        ((flags & LARATIVA_VM_WRITE) && (flags & LARATIVA_VM_EXEC)) ||
+        ((virtual_address >> 39) & 0x1FFu) != g_user_pml4_slot ||
+        ((virtual_address >> 47) & 1ULL) != 0 ||
+        (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
+        (!(flags & LARATIVA_VM_EXEC) && !g_nx_available)) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, flags, "REJECT_USER_PROTECT");
+        return false;
+    }
+    uint64_t saved_root = g_current_root;
+    g_current_root = root;
+    uint64_t *pte = NULL;
+    bool ok = get_leaf_entry(virtual_address, false, false, false, &pte) &&
+              pte && (*pte & PAGE_PRESENT) && (*pte & PAGE_USER);
+    if (ok) {
+        uint64_t address = *pte & PAGE_ADDR_MASK;
+        uint64_t retained = *pte & (PAGE_PWT | PAGE_PCD | PAGE_ACCESSED |
+                                    PAGE_DIRTY | PAGE_GLOBAL | (1ULL << 7));
+        *pte = address | retained | flags_to_pte(flags);
+        larativa_invlpg(virtual_address);
+    }
+    g_current_root = saved_root;
+    if (!ok)
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, flags, "REJECT_USER_PROTECT_TARGET");
+    return ok;
+}
+
 
 static bool user_table_subtree_empty(uint64_t table_physical, uint32_t level) {
     if (!table_physical || level == 0 ||
@@ -537,8 +872,12 @@ bool larativa_vmm_space_unmap_user_page(uint64_t root, uint64_t virtual_address,
         ((virtual_address >> 39) & 0x1FFu) != g_user_pml4_slot ||
         ((virtual_address >> 47) & 1ULL) != 0 ||
         (virtual_address & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 ||
-        (g_current_root == root) || ((larativa_read_cr3() & PAGE_ADDR_MASK) == root))
+        (g_current_root == root) || ((larativa_read_cr3() & PAGE_ADDR_MASK) == root)) {
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, root, "REJECT_USER_UNMAP_ARGUMENTS");
         return false;
+    }
 
     uint64_t saved_root = g_current_root;
     g_current_root = root;
@@ -552,6 +891,10 @@ bool larativa_vmm_space_unmap_user_page(uint64_t root, uint64_t virtual_address,
         if (out_physical_address) *out_physical_address = physical;
     }
     g_current_root = saved_root;
+    if (!ok)
+        larativa_security_log_event(current_security_task_id(),
+            LARATIVA_SECURITY_PROCESS_USER_MAPPING_REJECTED,
+            virtual_address, root, "REJECT_USER_UNMAP_TARGET");
     return ok;
 }
 

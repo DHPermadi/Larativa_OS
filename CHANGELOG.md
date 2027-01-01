@@ -1,3 +1,14 @@
+## Prototype 0.10.7 — M10 Ring-3 Memory Boundary Hardening
+
+- Audit inherited PML4 page-table mappings before publishing a process address-space root; reject effective USER mappings outside the selected private slot and malformed/cyclic page-table walks.
+- Copy inherited kernel/firmware PML4 entries supervisor-only.
+- Make generic kernel VMM mapping APIs supervisor-only; use process-specific USER map/protect APIs confined to the private PML4 slot and W^X.
+- Calculate effective U/S, RW and NX permission across all page-table levels.
+- Add consistent `[SECURITY]` events for address-space audit denial, mapping denial, invalid syscall WRITE pointers, and ring-3 faults; terminate the offending task while keeping the kernel scheduler available.
+- Add opt-in ring-3 negative-test fixtures, omitted from normal builds.
+- No file permissions/capabilities, IPC syscall, GUI process split, Secure Boot, IOMMU/DMA isolation, network/USB feature or physical-hardware security claim is included.
+- QEMU/OVMF acceptance is pending until evidence is produced for the exact implementation commit; hardware acceptance remains separate.
+
 ## Task 3 preparation — packaging and fixture hygiene
 
 - Git bundle checksum sidecars are generated from the export directory using a relative bundle filename, so `sha256sum -c` continues to work after the package folder is moved.

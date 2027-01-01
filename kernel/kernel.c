@@ -18,6 +18,9 @@
 #include "display/gpu.h"
 #include "browser/browser.h"
 #include "process/process.h"
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+#include "process/memory_boundary_tests.h"
+#endif
 #ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
 #include "process/elf_vfs.h"
 #endif
@@ -351,6 +354,16 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     else
         larativa_serial_write("[TEST] Static PIC ELF64 RX/RW/BSS smoke process scheduled.\n");
 #endif
+#endif
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+    if (!larativa_vmm_boundary_self_test()) {
+        larativa_serial_write("[FATAL] M10 VMM boundary self-test failed.\n");
+        larativa_cpu_halt();
+    }
+    if (!larativa_memory_boundary_tests_prepare(framebuffer_base)) {
+        larativa_serial_write("[FAIL] M10 memory-boundary test fixture preparation failed.\n");
+        larativa_cpu_halt();
+    }
 #endif
 #ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
     if (larativa_scheduler_create_task("process-reaper-stress",

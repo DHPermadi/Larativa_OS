@@ -16,6 +16,9 @@ $Common = @('--target=x86_64-pc-win32-coff', '-std=c11', '-O2', '-ffreestanding'
     '-fno-stack-protector', '-fno-builtin', '-fno-unwind-tables',
     '-fno-asynchronous-unwind-tables', '-mno-red-zone', '-mgeneral-regs-only',
     '-Wall', '-Wextra', '-Werror', "-I$Root\kernel\include", "-I$Root\kernel\arch\x86_64", "-I$Root\kernel\process", "-I$Build")
+$MemoryBoundaryTest = if ($env:LARATIVA_MEMORY_BOUNDARY_TEST) { $env:LARATIVA_MEMORY_BOUNDARY_TEST } else { '0' }
+if ($MemoryBoundaryTest -notin @('0', '1')) { throw 'LARATIVA_MEMORY_BOUNDARY_TEST must be 0 or 1' }
+if ($MemoryBoundaryTest -eq '1') { $Common += '-DLARATIVA_MEMORY_BOUNDARY_TEST=1' }
 $ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
 if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
 if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
@@ -96,6 +99,7 @@ $Sources = @(
     'kernel\mm\diagnostics.c',
     'kernel\mm\protect_image.c'
 )
+if ($MemoryBoundaryTest -eq '1') { $Sources += 'kernel\process\memory_boundary_tests.c' }
 if ($ElfLoaderSmoke -eq '1') {
     & python (Join-Path $Root 'tools\generate_elf_smoke_image.py') `
         --binary-output (Join-Path $Build 'ELF_SMOKE_IMAGE.ELF') `
@@ -122,6 +126,7 @@ $AssemblySources = @(
     'kernel\arch\x86_64\descriptor_load.S',
     'kernel\arch\x86_64\interrupt_stubs.S'
 )
+if ($MemoryBoundaryTest -eq '1') { $AssemblySources += 'kernel\process\memory_boundary_test.S' }
 foreach ($Source in $AssemblySources) {
     $Input = Join-Path $Root $Source
     $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
@@ -151,7 +156,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.6',
+    'project-version: 0.10.7',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -162,6 +167,7 @@ $ToolchainLines = @(
     "reaper-stress-fast: $ReaperStressFast",
     "clock-validation-long: $ClockValidationLong",
     "elf-loader-smoke: $ElfLoaderSmoke",
+    "memory-boundary-test: $MemoryBoundaryTest",
     "larafs-elf-reboot-test: $LarafsElfRebootTest",
     "elf-loader-first: $ElfLoaderFirst",
     "process-reaper-elf-stress: $ProcessReaperElfStress",

@@ -1,6 +1,14 @@
-# LARATIVA OS — Current Status (Prototype 0.10.5)
+# LARATIVA OS — Current Status (Prototype 0.10.7)
 
 Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`; HEAD repo bundle yang dipakai untuk perubahan Task 2 cocok dengan commit tersebut. Task 2 lulus source/build/host/static checks, tetapi gate QEMU+OVMF dua boot khusus ELF LaraFS belum dijalankan di workspace ini.
+
+## Prototype 0.10.7 — M10 ring-3 memory-boundary hardening
+
+- Source scope: inherited PML4 effective-USER mapping audit, supervisor-only generic VMM mapping API, process-private USER mapping/protection API, effective ancestor permission calculation, and consistent ring-3 security fault events.
+- Opt-in adversarial ring-3 fixtures cover kernel read/write, cross-process page read/write, port I/O, MMIO read, and WRITE pointer NULL/unmapped/overflow/cross-page cases.
+- Runtime acceptance is pending until the exact 0.10.7 EFI completes the dedicated QEMU/OVMF workflow. Do not mark source or runtime PASS based only on the implementation commit.
+- ELF loader and LaraFS host regressions, desktop QEMU smoke, and per-fixture fault/event/canary checks are required by the dedicated workflow.
+- File permissions, application capabilities, IOMMU/DMA isolation, Secure Boot and physical-hardware security are out of scope.
 
 | Area | Source/host/static status | Runtime status / batas |
 |---|---|---|
@@ -11,7 +19,7 @@ Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan
 | M6 filesystem | LaraFS mount/read, bounded in-place write, block RMW/flush, host image persistence PASS | Task 2 ELF LaraFS two-boot QEMU gate pending; no journal/COW or power-loss recovery |
 | M7/M8.5 desktop | GOP/software rendering, service-state UI, slash glyph regression PASS | Desktop QEMU runtime pending; no GPU acceleration |
 | M9 input | PS/2 IRQ1/IRQ12 via I/O APIC, event queue/wake and polling fallback source checks PASS | H2 QEMU IRQ injection pending |
-| M10 user mode | Ring-3 demos, CR3/TSS, syscall, pointer validation, NX fail-closed, process ownership/reaper, bounded static PIC ELF64 ET_DYN loader; first-process ordering and ELF reaper stress source/host contracts PASS | VFS ELF source/host tests PASS; LaraFS two-boot ELF gate and inherited first-ELF/reaper QEMU gates still require runtime evidence |
+| M10 user mode | Prototype 0.10.7 adds inherited effective-USER mapping audit, supervisor-only generic VMM APIs, private USER map/protect APIs, effective U/S/RW/NX calculation and `[SECURITY]` fault/denial events; existing ring-3/ELF foundations retained | Dedicated 0.10.7 negative-test QEMU/OVMF gate pending; no hardware, file-permission, IOMMU/DMA or Secure Boot PASS |
 | M11 storage | NVMe CID/quarantine, deadline clock and CAP.TO, opt-in write/flush, bounded LaraFS writes | H1 fault injection and Task 2 two-boot QEMU gates pending; journal/recovery absent |
 | M12 USB | HID boot parser, software xHCI transfer ring, desktop event adapter host tests PASS | No xHCI controller bring-up, enumeration, event ring, IRQ or hotplug |
 | M13 network | DHCP/DNS parsers and limited TCP state host tests PASS | No NIC RX/TX driver, full TCP, TLS or HTTPS |

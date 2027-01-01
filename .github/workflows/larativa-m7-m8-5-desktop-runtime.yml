@@ -80,7 +80,6 @@ jobs:
             echo "ovmf_vars=$OVMF_VARS"
             echo "ovmf_vars_sha256=$(sha256sum "$OVMF_VARS" | awk '{print $1}')"
           } | tee "$EVIDENCE/tool-versions-and-firmware.txt"
-          cp "$RUNNER_TEMP/$LLVM_ARCHIVE" "$EVIDENCE/llvm-release-archive.tar.xz"
           echo "$OVMF_CODE" > "$RUNNER_TEMP/ovmf-code-path.txt"
           echo "$OVMF_VARS" > "$RUNNER_TEMP/ovmf-vars-path.txt"
 
@@ -428,7 +427,7 @@ jobs:
                   "scope=QEMU/OVMF only; physical-hardware acceptance not performed\\n",
                   encoding="utf-8",
               )
-              verdict_file.write_text("PASS\\n", encoding="utf-8")
+              verdict_file.write_text("PASS\n", encoding="utf-8")
               stage = "passed"
               print(f"PASS: M7-M8.5 desktop QEMU/OVMF runtime gate at {width}x{height}.")
               print(f"Screenshot directory: {screens}")
@@ -459,7 +458,7 @@ jobs:
                   state = "FAIL"
               else:
                   state = "NOT RUN"
-              verdict_file.write_text(state + "\\n", encoding="utf-8")
+              verdict_file.write_text(state + "\n", encoding="utf-8")
               (evidence / "runtime-error.txt").write_text(
                   f"stage={stage}\\nverdict={state}\\nerror={type(exc).__name__}: {exc}\\n",
                   encoding="utf-8",
@@ -597,6 +596,17 @@ jobs:
             build/m7-m8-5-desktop-evidence/**
             larativa-m7-m8-5-desktop-runtime-evidence.zip
             larativa-m7-m8-5-desktop-runtime-evidence.zip.sha256
+
+      - name: Upload key desktop screenshots for manual visual review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-m7-m8-5-desktop-preview-screenshots
+          if-no-files-found: warn
+          path: |
+            build/m7-m8-5-desktop-evidence/screenshots/00-desktop-initial.png
+            build/m7-m8-5-desktop-evidence/screenshots/02-service-state-overview.png
+            build/m7-m8-5-desktop-evidence/screenshots/03-keyboard-f3-browser-open.png
 
       - name: Enforce desktop runtime verdict
         if: always()

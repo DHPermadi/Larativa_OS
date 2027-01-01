@@ -1,6 +1,23 @@
-# LARATIVA OS — Current Status (Prototype 0.10.7)
+# LARATIVA OS — Current Status (Prototype 0.10.8)
 
 Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`. Task 2 sebelumnya gagal pada clock accuracy gate di run #11 attempts 1–2 dan run #12; setelah satu perubahan source yang disetujui (watchdog iterasi 100.000.000 menjadi 300.000.000), exact-commit Task 2 run #13 **PASS** pada QEMU/OVMF, termasuk clock 15 detik, H1/H2, LaraFS dua boot, ELF VFS dan tiga stress-run ELF reaper. M10 tetap merupakan acceptance terpisah dan **PASS** pada run #4.
+
+
+## Prototype 0.10.8 — M3 guarded-stack fault probe acceptance
+
+- **Acceptance: PASS pada QEMU/OVMF.** Exact implementation commit: `6b94a5c5e4a81f6c4fac5e4bb3212b415c75a757`; parent baseline: `4645ffd10780c1b5648d509b75d4689f4c7f0a3f`. Dedicated workflow run #8: `53150313981`, conclusion `success`, elapsed 3 minutes 42 seconds.
+- **Source checks verified on the exact implementation commit.** In `kernel/mm/diagnostics.c`, `guarded_stack_fault_probe_test()` writes `0xA5` to the first normal stack page and reads it back, then writes `0x5A` to the last normal stack page and reads it back. The normal stack remains the CPU's active kernel stack; the separate probe instructions only read the guard addresses.
+- **Cleanup checks verified on the exact implementation commit.** After `larativa_guarded_stack_destroy()`, the test requires `larativa_phys_active_tag_count("guarded-stack")` to return to its pre-create count, both former guard addresses to return false from `larativa_guarded_stack_is_guard_address()`, and the stack object to have `active=false` and `mapped=false`. In `kernel/mm/guarded_stack.c`, destroy marks the matching guard record inactive; its stored low/high address fields are not zeroed. The acceptance proves the record is no longer active/classifiable, not physical erasure of those stale fields.
+- **Runtime boots: PASS.** Three independent positive QEMU/OVMF boots passed; one negative CR2-mismatch boot passed by reaching the expected kernel panic path. Positive serial markers: `[PASS] M3_GUARDED_STACK_LOW_FAULT`, `HIGH_FAULT`, `RECOVERY`, `CLEANUP`, and `ACCEPTANCE`.
+- **Positive fault results:** low guard CR2 `0xFFFF900000000000`, error `0`; high guard CR2 `0xFFFF900000003000`, error `0`; recovery summary `low=1 high=1 unexpected=0`.
+- **Allocator/accounting:** `free_before=2101399552`, `free_after_create=2101391360`, `free_after_destroy=2101399552`, `persistent_page_table_bytes=0`. Cleanup verifies the tagged physical allocation is no longer active, both guard addresses are no longer classified as active guards, and the stack object is inactive/unmapped.
+- **Negative classifier test:** expected low guard was `0xFFFF900000000000`; the probe used CR2 `0xFFFF900000000010`. Exact CR2 mismatch was rejected by the classifier and followed the existing unhandled Page Fault panic path. The negative serial log contains no `[PASS] M3_GUARDED_STACK_LOW_FAULT` or `[PASS] M3_GUARDED_STACK_ACCEPTANCE` marker.
+- **EFI image SHA-256:** default EFI `f9aab5797f89945e784aaf4506aaca1f5d2c9a3200c1798e1e878b05e3c152bb`; positive test EFI `ef1849d4417d198ab74dea57753f1f5ce37a5e2bd5e0fb7455f38ce9c3fc113a`; negative test EFI `7f45b4b889efad8cdd0a41e0dd071bdf7e0fe4f24d00e3664f968bbd50c02e99`.
+- **Evidence artifact:** `larativa-m10-memory-boundary-evidence`, artifact ID `18406158032`, size `1919185` bytes, SHA-256 `77f7ba4904d0322e765d234026a231c8ebd3a01331b94cb31e17e0b1d8fae6d9`.
+- **Environment:** QEMU 6.2.0, machine `q35` with TCG, CPU `max`, 1 vCPU, 2048 MiB RAM; OVMF `2022.02-3ubuntu0.22.04.7`; timeout 120 seconds per boot.
+- The three preceding attempts (#5–#7) failed due to runner-label and CRLF handling defects. These were runner/evidence plumbing corrections; acceptance criteria were not relaxed. The successful run #8 retained the same acceptance checks.
+- **Scope and limitations:** this is a guard-page fault probe while the CPU continues using its normal kernel stack. It is **not actual stack-overflow handling**, does not verify IST, does not constitute physical-hardware evidence, and does not complete the Kernel Gate. Hardware behavior remains **NOT VERIFIED**.
+
 
 ## Prototype 0.10.7 — M10 ring-3 memory-boundary hardening
 

@@ -6,12 +6,12 @@
 #define TEST_PTE_WRITE   (1ULL << 1)
 #define TEST_PTE_USER    (1ULL << 2)
 
+#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 static void test_zero_bytes(void *memory, uint64_t length) {
     volatile uint8_t *bytes = (volatile uint8_t *)memory;
     for (uint64_t i = 0; i < length; ++i) bytes[i] = 0;
 }
 
-#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 static bool test_inherited_user_mapping_rejection(void) {
     uint64_t root = larativa_vmm_current_root();
     if (!root || (root & (LARATIVA_PAGE_SIZE - 1ULL))) return false;

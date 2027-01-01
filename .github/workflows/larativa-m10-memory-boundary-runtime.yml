@@ -42,8 +42,8 @@ jobs:
           git diff --quiet "$SOURCE_COMMIT" "$GITHUB_SHA" -- kernel build.sh build.ps1
           # Check the checkout before the workflow creates any evidence files.
           test -z "$(git status --porcelain)"
-          mkdir -p m10-evidence
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          mkdir -p "$RUNNER_TEMP/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           printf 'NOT RUN\n' > "$EVIDENCE/host-static-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/desktop-verdict.txt"
           printf 'NOT RUN\n' > "$EVIDENCE/ring3-boundary-verdict.txt"
@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           bash tests/run_host_tests.sh 2>&1 | tee "$EVIDENCE/host-tests.log"
           python3 tools/check_m10_user_mode.py 2>&1 | tee "$EVIDENCE/m10-user-mode-static.log"
           python3 tools/check_memory_boundary.py 2>&1 | tee "$EVIDENCE/memory-boundary-static.log"
@@ -114,7 +114,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           bash build.sh 2>&1 | tee "$EVIDENCE/default-build.log"
           python3 tools/check_memory_manager.py 2>&1 | tee "$EVIDENCE/memory-manager-pe-check.log"
           grep -Fq 'project-version: 0.10.7' build/TOOLCHAIN.txt
@@ -138,7 +138,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_MEMORY_BOUNDARY_TEST=1 bash build.sh 2>&1 | tee "$EVIDENCE/memory-boundary-build.log"
           grep -Fq 'project-version: 0.10.7' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 1' build/TOOLCHAIN.txt
@@ -161,7 +161,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           mkdir -p "$EVIDENCE"
           for name in host-static desktop ring3-boundary; do
             file="$EVIDENCE/$name-verdict.txt"
@@ -175,7 +175,7 @@ jobs:
             echo "ring3_boundary=$(cat "$EVIDENCE/ring3-boundary-verdict.txt")"
             echo "scope=QEMU/OVMF only; physical hardware, file permissions, Secure Boot, DMA isolation NOT VERIFIED"
           } > "$EVIDENCE/evidence-summary.txt"
-          python3 - "$EVIDENCE" "$GITHUB_WORKSPACE/larativa-m10-memory-boundary-evidence.zip" <<'PY'
+          python3 - "$EVIDENCE" "$RUNNER_TEMP/larativa-m10-memory-boundary-evidence.zip" <<'PY'
           import hashlib
           import pathlib
           import sys
@@ -203,7 +203,7 @@ jobs:
             cat "$EVIDENCE/evidence-summary.txt"
             echo
             echo "Evidence archive SHA-256:"
-            sha256sum "$GITHUB_WORKSPACE/larativa-m10-memory-boundary-evidence.zip"
+            sha256sum "$RUNNER_TEMP/larativa-m10-memory-boundary-evidence.zip"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload exact-commit M10 logs, screenshots and checksummed evidence
         if: always()
@@ -212,15 +212,15 @@ jobs:
           name: larativa-m10-memory-boundary-evidence
           if-no-files-found: warn
           path: |
-            m10-evidence/**
-            larativa-m10-memory-boundary-evidence.zip
-            larativa-m10-memory-boundary-evidence.zip.sha256
+            ${{ runner.temp }}/m10-evidence/**
+            ${{ runner.temp }}/larativa-m10-memory-boundary-evidence.zip
+            ${{ runner.temp }}/larativa-m10-memory-boundary-evidence.zip.sha256
       - name: Enforce all M10 acceptance verdicts
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          EVIDENCE="$GITHUB_WORKSPACE/m10-evidence"
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
           for verdict in host-static desktop ring3-boundary; do
             actual="$(cat "$EVIDENCE/$verdict-verdict.txt" 2>/dev/null || echo 'NOT RUN')"
             echo "$verdict: $actual"

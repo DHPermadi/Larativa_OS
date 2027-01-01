@@ -5,6 +5,9 @@ on:
     paths-ignore:
       - ".github/workflows/larativa-0-10-5-runtime.yml"
       - ".github/workflows/larativa-m7-m8-5-desktop-runtime.yml"
+      - ".github/workflows/larativa-m10-memory-boundary-runtime.yml"
+      - "tools/run_m10_memory_boundary_qemu.sh"
+      - "tools/run_m10_desktop_smoke_qemu.sh"
   pull_request:
   workflow_dispatch:
 

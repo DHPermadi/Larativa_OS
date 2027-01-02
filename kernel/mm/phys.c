@@ -227,7 +227,7 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     return false;
 }
 
-#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+#if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST)
 static bool allocation_tag_equal(const char *left, const char *right) {
     if (!left || !right) return false;
     while (*left && *right && *left == *right) { ++left; ++right; }

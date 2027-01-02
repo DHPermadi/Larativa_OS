@@ -68,9 +68,15 @@ void larativa_gdt_init(void) {
     g_gdt[4] = 0x00AFFA000000FFFFULL; /* Ring 3, 64-bit code, reserved. */
 
     g_tss.rsp0 = (uintptr_t)(g_kernel_stack + sizeof(g_kernel_stack));
-    g_tss.ist1 = (uintptr_t)(g_double_fault_stack + sizeof(g_double_fault_stack));
+    g_tss.rsp1 = 0;
+    g_tss.rsp2 = 0;
+    g_tss.ist1 = (uintptr_t)(g_double_fault_stack + sizeof(g_double_fault_stack)); /* Early-boot DF stack. */
     g_tss.ist2 = (uintptr_t)(g_nmi_stack + sizeof(g_nmi_stack));
     g_tss.ist3 = (uintptr_t)(g_machine_check_stack + sizeof(g_machine_check_stack));
+    g_tss.ist4 = 0;
+    g_tss.ist5 = 0;
+    g_tss.ist6 = 0;
+    g_tss.ist7 = 0;
     g_tss.iomap_base = (uint16_t)sizeof(g_tss); /* No I/O bitmap is exposed. */
     set_tss_descriptor((uintptr_t)&g_tss, (uint32_t)(sizeof(g_tss) - 1u));
 
@@ -85,4 +91,29 @@ void larativa_gdt_init(void) {
 
 void larativa_gdt_set_rsp0(uint64_t stack_top) {
     if (stack_top != 0) g_tss.rsp0 = stack_top;
+}
+
+bool larativa_gdt_configure_exception_ists(uint64_t double_fault_top, uint64_t page_fault_top) {
+    if (!double_fault_top || !page_fault_top ||
+        (double_fault_top & 0xFULL) || (page_fault_top & 0xFULL)) return false;
+    /* RSP0 remains scheduler-owned; NMI and Machine Check retain IST2/IST3. */
+    g_tss.ist1 = double_fault_top;
+    g_tss.ist4 = page_fault_top;
+    g_tss.ist5 = 0;
+    g_tss.ist6 = 0;
+    g_tss.ist7 = 0;
+    return true;
+}
+
+uint64_t larativa_gdt_ist_value(uint32_t index) {
+    switch (index) {
+        case 1: return g_tss.ist1;
+        case 2: return g_tss.ist2;
+        case 3: return g_tss.ist3;
+        case 4: return g_tss.ist4;
+        case 5: return g_tss.ist5;
+        case 6: return g_tss.ist6;
+        case 7: return g_tss.ist7;
+        default: return 0;
+    }
 }

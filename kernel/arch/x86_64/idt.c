@@ -26,6 +26,25 @@ extern void *larativa_isr_stub_table[IDT_ENTRIES];
 extern void larativa_load_idt(const larativa_idtr_t *descriptor);
 
 static larativa_idt_gate_t g_idt[IDT_ENTRIES] LARATIVA_ALIGNED(16);
+static bool g_idt_initialized;
+
+static void load_idt(void) {
+    larativa_idtr_t idtr;
+    load_idt();
+    g_idt_initialized = true;
+}
+
+bool larativa_idt_enable_exception_ists(void) {
+    if (!g_idt_initialized) return false;
+    set_gate(8, (uintptr_t)larativa_isr_stub_table[8], 1);
+    set_gate(14, (uintptr_t)larativa_isr_stub_table[14], 4);
+    load_idt();
+    return true;
+}
+
+uint8_t larativa_idt_ist_index(uint8_t vector) {
+    return (uint8_t)(g_idt[vector].ist & 0x07u);
+}
 
 static void set_gate(uint8_t vector, uintptr_t handler, uint8_t ist) {
     larativa_idt_gate_t *gate = &g_idt[vector];
@@ -39,7 +58,6 @@ static void set_gate(uint8_t vector, uintptr_t handler, uint8_t ist) {
 }
 
 void larativa_idt_init(void) {
-    larativa_idtr_t idtr;
     for (uint32_t vector = 0; vector < IDT_ENTRIES; ++vector) {
         set_gate((uint8_t)vector, (uintptr_t)larativa_isr_stub_table[vector], 0);
     }

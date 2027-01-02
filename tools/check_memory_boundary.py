@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static invariants for Prototype 0.10.11 ring-3 memory boundary hardening."""
+"""Static invariants for Prototype 0.10.12 ring-3 memory boundary hardening."""
 from pathlib import Path
 import sys
 
@@ -99,7 +99,7 @@ require("LARATIVA_MEMORY_BOUNDARY_TEST" in build_ps and
         "Windows build source parity includes opt-in hostile fixtures")
 require("larativa_vmm_space_create(pending_process_identity(record), &record->root)" in lifecycle,
         "ELF lifecycle static contract uses the requester-aware address-space API")
-require("'project-version: 0.10.11'" in parity and "0.10.11" in build_sh and "0.10.11" in build_ps,
-        "Linux/Windows build manifest parity is version 0.10.11")
+require("'project-version: 0.10.12'" in parity and "0.10.12" in build_sh and "0.10.12" in build_ps,
+        "Linux/Windows build manifest parity is version 0.10.12")
 
 print("PASS: all M10 ring-3 memory-boundary source invariants verified")

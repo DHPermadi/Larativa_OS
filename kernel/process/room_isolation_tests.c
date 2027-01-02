@@ -11,6 +11,8 @@ extern const uint8_t larativa_room_b_start[], larativa_room_b_end[], larativa_ro
 extern const uint8_t larativa_room_a_kernel_start[], larativa_room_a_kernel_end[], larativa_room_a_kernel_patch[];
 extern const uint8_t larativa_room_a_bwrite_start[], larativa_room_a_bwrite_end[], larativa_room_a_bwrite_patch[];
 extern const uint8_t larativa_room_c_start[], larativa_room_c_end[];
+extern const uint8_t larativa_room_reuse_a_start[], larativa_room_reuse_a_end[];
+extern const uint8_t larativa_room_reuse_b_start[], larativa_room_reuse_b_end[];
 volatile uint64_t larativa_room_kernel_canary = 0x4C4152414B45524EULL;
 static uint32_t g_b = UINT32_MAX, g_a_kernel = UINT32_MAX, g_a_bwrite = UINT32_MAX, g_c = UINT32_MAX;
 static uint64_t g_b_root;
@@ -32,6 +34,42 @@ static bool wait_reaped(uint32_t id){
     for(uint32_t i=0;i<ROOM_MONITOR_MAX_YIELDS;++i){if(!larativa_process_task_active(id))return true;larativa_scheduler_yield();}
     return !larativa_process_task_active(id);
 }
+
+static bool run_room_reuse_scrubbing_probe(void) {
+    uint64_t a_frames[3] = {0, 0, 0};
+    uint64_t b_frames[3] = {0, 0, 0};
+    uint32_t a = larativa_process_spawn_room_reuse_scrub_image(
+        larativa_room_reuse_a_start,
+        (uint64_t)(larativa_room_reuse_a_end - larativa_room_reuse_a_start),
+        "room-reuse-room-a", false, a_frames);
+    if (a == UINT32_MAX) { fail("ROOM_REUSE_A_SPAWN_FAILED"); return false; }
+    larativa_serial_write("[ROOM-REUSE] A_SPAWNED task=");
+    larativa_serial_write_u64(a);
+    larativa_serial_write("\n");
+    if (!wait_reaped(a)) { fail("ROOM_REUSE_A_REAP_TIMEOUT"); return false; }
+    larativa_serial_write("[ROOM-REUSE] A_TEARDOWN_COMPLETE task=");
+    larativa_serial_write_u64(a);
+    larativa_serial_write("\n");
+
+    uint32_t b = larativa_process_spawn_room_reuse_scrub_image(
+        larativa_room_reuse_b_start,
+        (uint64_t)(larativa_room_reuse_b_end - larativa_room_reuse_b_start),
+        "room-reuse-room-b", true, b_frames);
+    if (b == UINT32_MAX) { fail("ROOM_REUSE_B_EXACT_FRAME_REUSE_FAILED"); return false; }
+    for (uint32_t i = 0; i < 3u; ++i) {
+        if (a_frames[i] == 0 || b_frames[i] != a_frames[i]) {
+            fail("ROOM_REUSE_PHYSICAL_FRAME_MISMATCH");
+            return false;
+        }
+    }
+    larativa_serial_write("[ROOM-REUSE] SAME_PHYSICAL_FRAMES_VERIFIED count=3\n");
+    if (!wait_reaped(b)) { fail("ROOM_REUSE_B_REAP_TIMEOUT"); return false; }
+    larativa_serial_write("[ROOM-REUSE] B_TEARDOWN_COMPLETE task=");
+    larativa_serial_write_u64(b);
+    larativa_serial_write("\n");
+    return true;
+}
+
 static void LARATIVA_MS_ABI room_monitor(void *arg){
     (void)arg;
     if(!wait_reaped(g_a_kernel)||!wait_reaped(g_a_bwrite)){fail("FAULTING_PROCESS_REAP_TIMEOUT");larativa_scheduler_task_exit();}
@@ -55,6 +93,7 @@ static void LARATIVA_MS_ABI room_monitor(void *arg){
     larativa_serial_write(" root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1\n");
     if(!wait_reaped(g_c)){fail("PROCESS_C_REAP_TIMEOUT");larativa_scheduler_task_exit();}
     if(!wait_reaped(g_b)){fail("VICTIM_B_REAP_TIMEOUT");larativa_scheduler_task_exit();}
+    if(!run_room_reuse_scrubbing_probe()){larativa_scheduler_task_exit();}
     marker("PROBE_COMPLETE");
     larativa_scheduler_task_exit();
 }
@@ -81,7 +120,6 @@ bool larativa_room_isolation_tests_prepare(void){
     if(g_a_bwrite==UINT32_MAX){fail("B_WRITE_FAULTER_SPAWN_OR_ROOT_FAILED");return false;}
     larativa_serial_write("[ROOM] A_B_WRITE_SPAWNED task=");larativa_serial_write_u64(g_a_bwrite);larativa_serial_write("\n");
     if(larativa_scheduler_create_task("room-isolation-monitor",room_monitor,NULL,4u)==UINT32_MAX){fail("MONITOR_TASK_CREATE_FAILED");return false;}
-    larativa_serial_write("[NOT VERIFIED] ROOM_MEMORY_SCRUBBING physical-page reuse is not deterministic.\n");
     return true;
 }
 #endif

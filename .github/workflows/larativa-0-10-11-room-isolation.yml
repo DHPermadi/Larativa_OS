@@ -1,8 +1,8 @@
-name: LARATIVA OS Prototype 0.10.11 Two-Room Isolation Probe
+name: LARATIVA OS Prototype 0.10.12 Room Reuse Memory Scrubbing Acceptance
 on:
   push:
     branches:
-      - larativa-0.10.11-room-isolation-probe
+      - larativa-0.10.12-room-reuse-scrubbing
     paths:
       - ".github/workflows/larativa-0-10-11-room-isolation.yml"
       - "kernel/process/room_isolation_tests.c"
@@ -18,6 +18,7 @@ on:
       - "build.ps1"
       - "tools/check_build_source_parity.py"
       - "tools/check_room_isolation_log.py"
+      - "tools/check_room_reuse_scrubbing_source.py"
       - "tools/check_room_isolation_default_map.py"
       - "tools/run_room_isolation_qemu.sh"
   workflow_dispatch:
@@ -38,14 +39,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          git merge-base --is-ancestor 76d90866308fe4f16dc6fcf40147024a9db42a08 "$GITHUB_SHA"
+          git merge-base --is-ancestor b6785ce71b99ddcf4f2a599b2709db57cf700049 "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
           mkdir -p "$RUNNER_TEMP/room-isolation-evidence"
           printf 'NOT RUN\n' > "$RUNNER_TEMP/room-isolation-evidence/probe-verdict.txt"
           printf 'NOT RUN\n' > "$RUNNER_TEMP/room-isolation-evidence/negative-checker-verdict.txt"
           git rev-parse HEAD > "$RUNNER_TEMP/room-isolation-evidence/commit-sha.txt"
-          git diff --stat 6b702142f3f95d3fb569f04901882ea0b4f9f1b1 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/diff-stat.txt"
-          git diff --name-status 6b702142f3f95d3fb569f04901882ea0b4f9f1b1 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/changed-files.txt"
+          git diff --stat b6785ce71b99ddcf4f2a599b2709db57cf700049 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/diff-stat.txt"
+          git diff --name-status b6785ce71b99ddcf4f2a599b2709db57cf700049 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/changed-files.txt"
       - name: Install pinned LLVM 17.0.6, QEMU and OVMF
         shell: bash
         run: |
@@ -90,6 +91,7 @@ jobs:
           bash tests/run_host_tests.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/host-tests.log"
           python3 tools/check_build_source_parity.py 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build-source-parity.log"
           python3 tools/check_room_isolation_log.py --self-test 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/negative-checker.log"
+          python3 tools/check_room_reuse_scrubbing_source.py 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/room-reuse-source-contracts.log"
           printf 'PASS\n' > "$RUNNER_TEMP/room-isolation-evidence/negative-checker-verdict.txt"
       - name: Build normal default EFI and prove room-test symbols absent
         shell: bash
@@ -97,7 +99,7 @@ jobs:
           set -euo pipefail
           rm -rf build
           env -u LARATIVA_ROOM_ISOLATION_TEST bash build.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build-default.log"
-          grep -Fxq 'project-version: 0.10.11' build/TOOLCHAIN.txt
+          grep -Fxq 'project-version: 0.10.12' build/TOOLCHAIN.txt
           grep -Fxq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
           grep -Fxq 'room-isolation-test: 0' build/TOOLCHAIN.txt
           python3 tools/check_room_isolation_default_map.py --self-test 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/default-map-self-test.log"
@@ -106,13 +108,13 @@ jobs:
           cp build/BOOTX64.map "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-default.map"
           cp build/TOOLCHAIN.txt "$RUNNER_TEMP/room-isolation-evidence/TOOLCHAIN-default.txt"
           grep -E '^(project-version|memory-boundary-test|room-isolation-test): ' build/TOOLCHAIN.txt | tee "$RUNNER_TEMP/room-isolation-evidence/default-manifest.txt"
-      - name: Build test-only Prototype 0.10.11 EFI from clean checkout
+      - name: Build test-only Prototype 0.10.12 EFI from clean checkout
         shell: bash
         run: |
           set -euo pipefail
           rm -rf build
           LARATIVA_ROOM_ISOLATION_TEST=1 bash build.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build.log"
-          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.12' build/TOOLCHAIN.txt
           grep -Fq 'room-isolation-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
           cp build/BOOTX64.EFI "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.EFI"
@@ -132,7 +134,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: larativa-os-0.10.11-two-room-isolation-evidence
+          name: larativa-os-0.10.12-room-reuse-scrubbing-evidence
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/room-isolation-evidence/**

@@ -26,7 +26,7 @@ for boot in 1 2 3; do
  PID=$!; DEADLINE=$((SECONDS+RUN_SECONDS)); REACHED=0
  while (( SECONDS<DEADLINE )); do
   if grep -Fq '[ROOM] PROBE_COMPLETE' "$SERIAL"; then REACHED=1; break; fi
-  if grep -Fq '[FAIL] ROOM_ISOLATION' "$SERIAL" || grep -Fq '[FAIL] ROOM_B_CANARY_CHANGED' "$SERIAL" ||
+  if grep -Fq '[FAIL] ROOM_ISOLATION' "$SERIAL" || grep -Fq '[FAIL] ROOM_B_CANARY_CHANGED' "$SERIAL" || grep -Fq '[FAIL] ROOM_REUSE_' "$SERIAL" ||
      grep -Eiq '\[LARATIVA KERNEL PANIC\]|double fault|triple fault|\[SCHED-FAULT\]' "$SERIAL"; then break; fi
   kill -0 "$PID" 2>/dev/null || break; sleep 0.25
  done
@@ -36,7 +36,7 @@ for boot in 1 2 3; do
  sed -i 's/\r$//' "$SERIAL"
  if [[ "$REACHED" -ne 1 ]]; then echo "FAIL boot $boot timeout/fault" >&2; tail -160 "$SERIAL" >&2 || true; cat "$QLOG" >&2 || true; exit 1; fi
  python3 "$ROOT/tools/check_room_isolation_log.py" "$SERIAL" | tee "$DIR/checker.log" || fail "checker boot $boot"
- grep -E '^\[ROOM\]|^\[USER\] ROOM_|^\[SECURITY\] decision=DENY task=.*violation=RING3_PAGE_FAULT|^\[PROC\] RING3_EXIT task=.*name=room-|^\[NOT VERIFIED\] ROOM_MEMORY_SCRUBBING' "$SERIAL" | tee "$DIR/markers.log"
+ grep -E '^\[ROOM\]|^\[USER\] ROOM_|^\[SECURITY\] decision=DENY task=.*violation=RING3_PAGE_FAULT|^\[PROC\] RING3_EXIT task=.*name=room-|^\[ROOM-REUSE\]' "$SERIAL" | tee "$DIR/markers.log"
  echo PASS > "$DIR/verdict.txt"; echo "PASS: room isolation boot $boot"
 done
 echo PASS > "$OUT/verdict.txt"

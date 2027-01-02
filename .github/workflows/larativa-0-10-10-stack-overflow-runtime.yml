@@ -1,4 +1,4 @@
-name: LARATIVA OS Prototype 0.10.11 Actual Guarded Task Stack Overflow Acceptance
+name: LARATIVA OS Prototype 0.10.12 Regression - Actual Guarded Task Stack Overflow Acceptance
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - larativa-0.10.10-stack-overflow-detection
       - main
       - larativa-0.10.11-room-isolation-probe
+      - larativa-0.10.12-room-reuse-scrubbing
     paths:
       - ".github/workflows/**"
       - "boot/**"
@@ -36,7 +37,7 @@ jobs:
           BASE_COMMIT=76d90866308fe4f16dc6fcf40147024a9db42a08
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$BASE_COMMIT" "$GITHUB_SHA"
-          git diff --quiet "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md
+          git diff --quiet b6785ce71b99ddcf4f2a599b2709db57cf700049 "$GITHUB_SHA" -- docs/STATUS.md
           test -z "$(git status --porcelain)"
           EVIDENCE="$RUNNER_TEMP/stack-overflow-evidence"
           mkdir -p "$EVIDENCE"
@@ -55,14 +56,14 @@ jobs:
             echo "workflow_commit=$GITHUB_SHA"
             echo "base_commit=$BASE_COMMIT"
             echo "base_is_ancestor=PASS"
-            echo "docs_STATUS_unchanged=PASS"
+            echo "docs_STATUS_unchanged_since_0_10_11_closure=PASS"
             echo "base_to_head_commit_count=$COUNT"
             echo "base_to_head_commit_list=commit-list.txt"
             echo "main_mutation=not-performed"
             git rev-parse HEAD
             git status --short
           } > "$EVIDENCE/source-identity.txt"
-          echo "PASS: exact HEAD, baseline ancestry, clean checkout and unchanged docs/STATUS.md."
+          echo "PASS: exact HEAD, baseline ancestry, clean checkout and docs/STATUS.md unchanged since the 0.10.11 closure baseline."
           echo "EVIDENCE_DIR=$EVIDENCE" >> "$GITHUB_ENV"
 
       - name: Install pinned LLVM 17.0.6, QEMU, OVMF and Python tooling
@@ -127,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh 2>&1 | tee "$EVIDENCE_DIR/default-build.log"
-          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.12' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-test: 0' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-negative-other-owner: 0' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-negative-high-guard: 0' build/TOOLCHAIN.txt

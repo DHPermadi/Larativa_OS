@@ -42,6 +42,9 @@ typedef struct {
     uint64_t code_va;
     uint64_t stack_va;
     uint32_t elf_page_count;
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+    bool room_reuse_a;
+#endif
     larativa_process_page_t elf_pages[LARATIVA_PROCESS_MAX_ELF_PAGES];
 } larativa_process_record_t;
 
@@ -107,6 +110,13 @@ static bool release_record_resources(larativa_process_record_t *record) {
         if (!larativa_vmm_space_destroy(record->root)) return false;
         record->root_created = false;
         record->root = 0;
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+        if (record->room_reuse_a) {
+            larativa_serial_write("[ROOM-REUSE] A_ROOT_DESTROYED task=");
+            larativa_serial_write_u64(record->task_id);
+            larativa_serial_write("\n");
+        }
+#endif
     }
     if (record->code_allocated) {
         if (!larativa_phys_free_pages(record->code_phys, 1u)) return false;
@@ -656,4 +666,108 @@ boundary_fail:
     larativa_irq_restore(irq_flags);
     return UINT32_MAX;
 }
+
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+#define LARATIVA_ROOM_REUSE_FRAME_COUNT 3u
+#define LARATIVA_ROOM_REUSE_FIRST_OFFSET 0x20000ULL
+
+static void log_room_reuse_frame(const char *owner, uint32_t index, uint64_t physical) {
+    larativa_serial_write("[ROOM-REUSE] ");
+    larativa_serial_write(owner);
+    larativa_serial_write("_FRAME index=");
+    larativa_serial_write_u64(index);
+    larativa_serial_write(" physical=");
+    larativa_serial_write_hex64(physical);
+    larativa_serial_write("\n");
+}
+
+/* Acceptance-only loader: test frames are deliberately not zeroed on allocation.
+   A pages are scrubbed by the physical free path and quarantined until B claims
+   those exact frames. B receives no physical address in its user-mode image. */
+uint32_t larativa_process_spawn_room_reuse_scrub_image(
+    const uint8_t *image, uint64_t image_size, const char *name, bool reuse,
+    uint64_t *out_frames) {
+    if (!image || image_size == 0u || image_size > LARATIVA_PAGE_SIZE ||
+        !larativa_vmm_nx_available() || !out_frames) return UINT32_MAX;
+
+    uint64_t irq_flags = larativa_irq_save();
+    larativa_process_record_t *record = reserve_record();
+    if (!record) {
+        larativa_irq_restore(irq_flags);
+        return UINT32_MAX;
+    }
+    record->room_reuse_a = !reuse;
+
+    record->code_phys = larativa_phys_alloc_pages(1u, 1u, "room-reuse-test-code", false);
+    if (!record->code_phys) goto reuse_fail;
+    record->code_allocated = true;
+    record->stack_phys = larativa_phys_alloc_pages(1u, 1u, "room-reuse-test-stack", false);
+    if (!record->stack_phys) goto reuse_fail;
+    record->stack_allocated = true;
+    zero_bytes((void *)(uintptr_t)record->code_phys, LARATIVA_PAGE_SIZE);
+    zero_bytes((void *)(uintptr_t)record->stack_phys, LARATIVA_PAGE_SIZE);
+    copy_bytes((void *)(uintptr_t)record->code_phys, image, image_size);
+
+    if (!larativa_vmm_space_create(pending_process_identity(record), &record->root))
+        goto reuse_fail;
+    record->root_created = true;
+    uint64_t user_region = larativa_vmm_user_region_base();
+    if (!user_region || user_region > UINT64_MAX - LARATIVA_ROOM_REUSE_FIRST_OFFSET -
+        ((LARATIVA_ROOM_REUSE_FRAME_COUNT - 1u) * LARATIVA_PAGE_SIZE)) goto reuse_fail;
+
+    record->code_va = user_region;
+    record->stack_va = user_region + USER_STACK_OFFSET;
+    if (!larativa_vmm_space_map_user_page(record->root, record->code_va, record->code_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_EXEC)) goto reuse_fail;
+    record->code_mapped = true;
+    if (!larativa_vmm_space_map_user_page(record->root, record->stack_va, record->stack_phys,
+                                          LARATIVA_VM_USER | LARATIVA_VM_WRITE)) goto reuse_fail;
+    record->stack_mapped = true;
+
+    for (uint32_t i = 0; i < LARATIVA_ROOM_REUSE_FRAME_COUNT; ++i) {
+        if (record->elf_page_count >= LARATIVA_PROCESS_MAX_ELF_PAGES) goto reuse_fail;
+        larativa_process_page_t *page = &record->elf_pages[record->elf_page_count];
+        zero_bytes(page, sizeof(*page));
+        page->virtual_address = user_region + LARATIVA_ROOM_REUSE_FIRST_OFFSET +
+                                ((uint64_t)i * LARATIVA_PAGE_SIZE);
+        if (reuse) {
+            page->physical_address = larativa_phys_alloc_pages(1u, 1u, "room-reuse-B", false);
+        } else {
+            page->physical_address = larativa_phys_alloc_pages(1u, 1u, "room-reuse-A", false);
+        }
+        if (!page->physical_address) goto reuse_fail;
+        page->allocated = true;
+        ++record->elf_page_count;
+        out_frames[i] = page->physical_address;
+        if (!larativa_vmm_space_map_user_page(record->root, page->virtual_address,
+                                              page->physical_address,
+                                              LARATIVA_VM_USER | LARATIVA_VM_WRITE)) goto reuse_fail;
+        page->mapped = true;
+        log_room_reuse_frame(reuse ? "B" : "A", i, page->physical_address);
+    }
+
+    uint64_t user_stack_top = record->stack_va + LARATIVA_PAGE_SIZE;
+    record->task_id = larativa_scheduler_create_user_task(
+        name ? name : (reuse ? "room-reuse-room-b" : "room-reuse-room-a"),
+        record->root, record->code_va, record->stack_va, user_stack_top - 8u);
+    if (record->task_id == UINT32_MAX) goto reuse_fail;
+    record->active = true;
+    larativa_serial_write(reuse ? "[ROOM-REUSE] B_MAPPING_COMPLETE task=" :
+                                  "[ROOM-REUSE] A_MAPPING_COMPLETE task=");
+    larativa_serial_write_u64(record->task_id);
+    larativa_serial_write("\n");
+    larativa_irq_restore(irq_flags);
+    return record->task_id;
+
+reuse_fail:
+    if (!release_record_resources(record)) {
+        larativa_serial_write("[PROC-FAULT] Room-reuse fixture rollback incomplete; retaining ownership record.\n");
+    } else {
+        clear_record(record);
+    }
+    larativa_irq_restore(irq_flags);
+    return UINT32_MAX;
+}
+#endif
+
 #endif

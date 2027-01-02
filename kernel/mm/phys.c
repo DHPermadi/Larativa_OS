@@ -189,6 +189,16 @@ uint64_t larativa_phys_alloc_pages(uint64_t page_count, uint64_t alignment_pages
     return 0;
 }
 
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+static bool room_reuse_a_tag(const char *tag) {
+    static const char expected[] = "room-reuse-A";
+    if (!tag) return false;
+    for (uint32_t i = 0; i < sizeof(expected); ++i)
+        if (tag[i] != expected[i]) return false;
+    return true;
+}
+#endif
+
 bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     if (!g_phys_initialized || physical_base == 0 ||
         (physical_base & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 || page_count == 0) return false;
@@ -205,6 +215,31 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
         for (uint64_t p = 0; p < page_count; ++p) {
             if (!bit_is_set(first_frame + p)) return false;
         }
+
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+        bool trace_room_reuse_a = room_reuse_a_tag(record->tag);
+        if (trace_room_reuse_a) {
+            larativa_serial_write("[ROOM-REUSE] SCRUB_BEGIN physical=");
+            larativa_serial_write_hex64(physical_base);
+            larativa_serial_write("\n");
+        }
+#endif
+        /* Scrub every byte while the allocation is still owned and unavailable.
+           The bitmap is not cleared until after this volatile write pass. */
+        volatile uint64_t *words = (volatile uint64_t *)(uintptr_t)physical_base;
+        uint64_t words_per_page = LARATIVA_PAGE_SIZE / sizeof(uint64_t);
+        for (uint64_t p = 0; p < page_count; ++p) {
+            volatile uint64_t *page_words = words + (p * words_per_page);
+            for (uint64_t w = 0; w < words_per_page; ++w) page_words[w] = 0;
+        }
+        __asm__ volatile("mfence" ::: "memory");
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+        if (trace_room_reuse_a) {
+            larativa_serial_write("[ROOM-REUSE] SCRUB_COMPLETE physical=");
+            larativa_serial_write_hex64(physical_base);
+            larativa_serial_write("\n");
+        }
+#endif
         for (uint64_t p = 0; p < page_count; ++p) bit_clear(first_frame + p);
 
         uint64_t bytes = page_count * LARATIVA_PAGE_SIZE;
@@ -226,7 +261,6 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     }
     return false;
 }
-
 #if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST) || defined(LARATIVA_ACTUAL_STACK_OVERFLOW_TEST)
 static bool allocation_tag_equal(const char *left, const char *right) {
     if (!left || !right) return false;

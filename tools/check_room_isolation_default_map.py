@@ -2,7 +2,8 @@
 """Reject room-isolation-only symbols from a normal EFI linker map."""
 from pathlib import Path
 import argparse, re, sys
-FORBIDDEN=("larativa_room_","larativa_process_task_get_root","larativa_process_task_mapping_absent")
+FORBIDDEN=("larativa_room_","larativa_process_task_get_root","larativa_process_task_mapping_absent",
+           "larativa_process_spawn_room_reuse_scrub_image")
 def verify(text):
     found=[token for token in FORBIDDEN if re.search(re.escape(token),text)]
     if found:return False,"forbidden default-map symbol(s): "+", ".join(found)

@@ -108,3 +108,99 @@ larativa_room_c_start:
 .Lc_bad_text: .ascii "[FAIL] ROOM_C_NOT_RING3\n"
 .Lc_bad_text_end:
 larativa_room_c_end:
+
+/* Prototype 0.10.12: userland fills and verifies all three Room A frames. */
+.macro ROOM_REUSE_FILL_VERIFY offset
+ leaq larativa_room_reuse_a_start(%rip),%rdi
+ addq $\offset,%rdi
+ movabsq $0xC0DEC0DE5A17F00D,%rax
+ movl $512,%ecx
+ rep stosq
+ leaq larativa_room_reuse_a_start(%rip),%rsi
+ addq $\offset,%rsi
+ movabsq $0xC0DEC0DE5A17F00D,%rdx
+ movl $512,%ecx
+.Lreuse_a_verify\@:
+ cmpq %rdx,(%rsi)
+ jne .Lreuse_a_bad
+ addq $8,%rsi
+ loop .Lreuse_a_verify\@
+.endm
+
+.p2align 4
+.globl larativa_room_reuse_a_start,larativa_room_reuse_a_end
+larativa_room_reuse_a_start:
+ movw %cs,%ax
+ cmpw $0x23,%ax
+ jne .Lreuse_a_bad
+ ROOM_REUSE_FILL_VERIFY 0x20000
+ ROOM_REUSE_FILL_VERIFY 0x21000
+ ROOM_REUSE_FILL_VERIFY 0x22000
+ RW .Lreuse_a_ok,.Lreuse_a_ok_end
+ RX
+.Lreuse_a_bad:
+ RW .Lreuse_a_fail,.Lreuse_a_fail_end
+ RX
+.Lreuse_a_ok:
+ .ascii "[USER] ROOM_A_FILLED_ALL_FRAMES pattern=0xC0DEC0DE5A17F00D frames=3 words_per_frame=512 first_last_verified=1\n"
+.Lreuse_a_ok_end:
+.Lreuse_a_fail:
+ .ascii "[FAIL] ROOM_REUSE_A_PATTERN_WRITE_OR_VERIFY_FAILED\n"
+.Lreuse_a_fail_end:
+larativa_room_reuse_a_end:
+
+.macro ROOM_REUSE_CHECK_ZERO offset
+ leaq larativa_room_reuse_b_start(%rip),%rsi
+ addq $\offset,%rsi
+ movl $512,%ecx
+.Lreuse_b_zero_loop\@:
+ cmpq $0,(%rsi)
+ jne .Lreuse_b_bad
+ addq $8,%rsi
+ loop .Lreuse_b_zero_loop\@
+.endm
+
+.macro ROOM_REUSE_CHECK_SECRET_ABSENT offset
+ leaq larativa_room_reuse_b_start(%rip),%rsi
+ addq $\offset,%rsi
+ movabsq $0xC0DEC0DE5A17F00D,%rdx
+ movl $512,%ecx
+.Lreuse_b_secret_loop\@:
+ cmpq %rdx,(%rsi)
+ je .Lreuse_b_bad
+ addq $8,%rsi
+ loop .Lreuse_b_secret_loop\@
+.endm
+
+.p2align 4
+.globl larativa_room_reuse_b_start,larativa_room_reuse_b_end
+larativa_room_reuse_b_start:
+ movw %cs,%ax
+ cmpw $0x23,%ax
+ jne .Lreuse_b_bad
+ ROOM_REUSE_CHECK_ZERO 0x20000
+ ROOM_REUSE_CHECK_ZERO 0x21000
+ ROOM_REUSE_CHECK_ZERO 0x22000
+ RW .Lreuse_b_zero,.Lreuse_b_zero_end
+ ROOM_REUSE_CHECK_SECRET_ABSENT 0x20000
+ ROOM_REUSE_CHECK_SECRET_ABSENT 0x21000
+ ROOM_REUSE_CHECK_SECRET_ABSENT 0x22000
+ RW .Lreuse_b_absent,.Lreuse_b_absent_end
+ RW .Lreuse_b_pass,.Lreuse_b_pass_end
+ RX
+.Lreuse_b_bad:
+ RW .Lreuse_b_fail,.Lreuse_b_fail_end
+ RX
+.Lreuse_b_zero:
+ .ascii "[USER] ROOM_B_ALL_FRAMES_ZERO frames=3 words_per_frame=512\n"
+.Lreuse_b_zero_end:
+.Lreuse_b_absent:
+ .ascii "[USER] ROOM_B_SECRET_ABSENT pattern=0xC0DEC0DE5A17F00D frames=3\n"
+.Lreuse_b_absent_end:
+.Lreuse_b_pass:
+ .ascii "[USER] ROOM_REUSE_SCRUBBING_PASS\n"
+.Lreuse_b_pass_end:
+.Lreuse_b_fail:
+ .ascii "[FAIL] ROOM_REUSE_B_NONZERO_FRAME_OR_SECRET_FOUND\n"
+.Lreuse_b_fail_end:
+larativa_room_reuse_b_end:

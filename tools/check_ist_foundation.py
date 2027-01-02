@@ -16,7 +16,7 @@ memory = read("kernel/mm/memory.h")
 for field in ("g_tss.rsp1 = 0;", "g_tss.rsp2 = 0;", "g_tss.ist5 = 0;",
               "g_tss.ist6 = 0;", "g_tss.ist7 = 0;"):
     assert field in gdt, "explicit reserved TSS initialization missing: " + field
-configure = gdt[gdt.index("bool larativa_gdt_configure_exception_ists"):]
+configure = gdt[gdt.index("bool larativa_gdt_configure_exception_ists"):].split("\n}\n", 1)[0]
 assert "g_tss.ist1 = double_fault_top" in configure
 assert "g_tss.ist4 = page_fault_top" in configure
 assert "g_tss.ist2" not in configure and "g_tss.ist3" not in configure

@@ -141,7 +141,7 @@ static bool actual_stack_overflow_matches(const larativa_interrupt_frame_t *fram
     if (!larativa_guarded_stack_lookup_guard(cr2_snapshot, out_guard) ||
         !larativa_scheduler_get_current_task_snapshot(out_task) ||
         !larativa_ist_page_fault_stack_bounds(out_ist4_base, out_ist4_top)) return false;
-    larativa_actual_stack_overflow_frame_t sample = {0};
+    larativa_actual_stack_overflow_frame_t sample;
     sample.vector = frame->vector; sample.cs = frame->cs;
     sample.error_code = frame->error_code; sample.cr2 = cr2_snapshot;
     sample.rip = frame->rip; sample.saved_rsp = frame->rsp;
@@ -221,8 +221,8 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
 
     /* Exact kernel task-stack overflow is fail-closed; this path never schedules or reaps. */
     if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
-        larativa_guarded_stack_info_t guard = {0};
-        larativa_scheduler_task_snapshot_t task = {0};
+        larativa_guarded_stack_info_t guard;
+        larativa_scheduler_task_snapshot_t task;
         uint64_t ist4_base = 0u, ist4_top = 0u;
         if (actual_stack_overflow_matches(frame, cr2_snapshot, handler_rsp,
                 &guard, &task, &ist4_base, &ist4_top)) {

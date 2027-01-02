@@ -10,9 +10,21 @@ def one_line(log,prefix,label):
 
 def task_id(log,marker):
     line=one_line(log,"[ROOM] "+marker+" task=",marker)
-    m=re.fullmatch(r"\[ROOM\] "+re.escape(marker)+r" task=(\d+)(?:\s+.*)?",line)
+    m=re.fullmatch(
+        r"\[ROOM\] "+re.escape(marker)+
+        r" task=(\d+)(?: [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_.:-]+)*",
+        line)
     if not m: raise ValueError("malformed task identity: "+marker)
     return m.group(1)
+
+def room_c_marker(log,task):
+    line=one_line(log,"[ROOM] C_SPAWNED_AFTER_FAULTS task=","C room marker")
+    pattern=(r"\[ROOM\] C_SPAWNED_AFTER_FAULTS task="+re.escape(task)+
+        r" root_separate_from_B=1 old_A_roots_reaped=1"+
+        r" victim_canary_mapping_absent=1 dead_A_mapping_absent=1")
+    if not re.fullmatch(pattern,line):
+        raise ValueError("malformed C room marker or unexpected attributes")
+    return line
 
 def expected(log,marker,symbol,access):
     line=one_line(log,"[ROOM] "+marker+" ","expected address marker "+marker)
@@ -39,6 +51,7 @@ def verify(log):
     try:
         b=task_id(log,"B_SPAWNED"); ak=task_id(log,"A_KERNEL_READ_SPAWNED")
         aw=task_id(log,"A_B_WRITE_SPAWNED"); c=task_id(log,"C_SPAWNED_AFTER_FAULTS")
+        c_line=room_c_marker(log,c)
         a1,a1s=expected(log,"EXPECTED_FAULT_A1","larativa_room_kernel_canary","read")
         a2,a2s=expected(log,"EXPECTED_FAULT_A2","room_b_private_canary","write")
         f1=check_fault(log,ak,a1,0x5,"A1 kernel-canary read")
@@ -56,7 +69,7 @@ def verify(log):
       "[USER] ROOM_A_B_WRITE_SELF_CANARY_OK",f2,
       "[PROC] RING3_EXIT task="+aw+" name=room-a-b-canary-write",
       "[ROOM] B_ALIVE_AFTER_FAULTS",
-      "[ROOM] C_SPAWNED_AFTER_FAULTS task="+c+" root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1",
+      c_line,
       "[USER] ROOM_C_COMPLETED","[USER] ROOM_B_CANARY_UNCHANGED","[ROOM] PROBE_COMPLETE"]
     pos=-1
     for token in tokens:
@@ -109,10 +122,19 @@ def self_test():
       "A2 error code wrong":base.replace("detail=0x0000000E00000006","detail=0x0000000E00000005"),
       "unbound invalid address":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005")
     }
+    cline="[ROOM] C_SPAWNED_AFTER_FAULTS task=13 root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1"
+    c_mutations={
+      "C attribute missing":base.replace(cline,cline.replace(" victim_canary_mapping_absent=1","")),
+      "C attribute value zero":base.replace(cline,cline.replace(" old_A_roots_reaped=1"," old_A_roots_reaped=0")),
+      "C task ID nonnumeric":base.replace("C_SPAWNED_AFTER_FAULTS task=13","C_SPAWNED_AFTER_FAULTS task=thirteen"),
+      "C trailing garbage":base.replace(cline,cline+" GARBAGE"),
+      "C unknown structured attribute":base.replace(cline,cline+" unexpected_flag=1")
+    }
+    mutations.update(c_mutations)
     for name,mutated in mutations.items():
         if verify(mutated)[0]:print("FAIL accepted mutation:",name);return False
         print("PASS rejects mutation:",name)
-    print("PASS ordered checker negative tests");return True
+    print("PASS ordered checker negative tests (14 mutations)");return True
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("log",nargs="?");p.add_argument("--self-test",action="store_true");a=p.parse_args()

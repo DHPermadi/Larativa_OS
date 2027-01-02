@@ -47,6 +47,33 @@ typedef struct {
     bool mapped;
 } larativa_guarded_stack_t;
 
+#define LARATIVA_STACK_OWNER_NAME_MAX 24u
+#define LARATIVA_STACK_ALLOCATION_TAG_MAX 32u
+#define LARATIVA_STACK_OWNER_ID_NONE UINT32_MAX
+
+typedef enum {
+    LARATIVA_STACK_KIND_GENERIC = 0,
+    LARATIVA_STACK_KIND_TASK_KERNEL = 1,
+    LARATIVA_STACK_KIND_IST_DOUBLE_FAULT = 2,
+    LARATIVA_STACK_KIND_IST_PAGE_FAULT = 3
+} larativa_stack_kind_t;
+
+/* Immutable-by-copy registry result; safe for read-only interrupt-time lookup. */
+typedef struct {
+    uint64_t guard_low;
+    uint64_t stack_base;
+    uint64_t stack_top;
+    uint64_t guard_high;
+    uint64_t physical_base;
+    uint64_t page_count;
+    larativa_stack_kind_t kind;
+    uint32_t owner_task_id;
+    char owner_name[LARATIVA_STACK_OWNER_NAME_MAX];
+    char allocation_tag[LARATIVA_STACK_ALLOCATION_TAG_MAX];
+    bool low_guard_hit;
+    bool high_guard_hit;
+} larativa_guarded_stack_info_t;
+
 bool larativa_phys_init(void *memory_map, uint64_t map_size,
                         uint64_t descriptor_size, uint32_t descriptor_version);
 uint64_t larativa_phys_alloc_pages(uint64_t page_count, uint64_t alignment_pages,
@@ -109,11 +136,17 @@ bool larativa_memory_protect_kernel_image(void *image_base, uint64_t image_size)
 bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack);
 bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *allocation_tag,
                                           bool persistent, larativa_guarded_stack_t *out_stack);
+bool larativa_guarded_stack_create_owned(uint64_t page_count, const char *allocation_tag,
+                                         larativa_stack_kind_t kind, uint32_t owner_task_id,
+                                         const char *owner_name, bool persistent,
+                                         larativa_guarded_stack_t *out_stack);
+bool larativa_guarded_stack_lookup_guard(uint64_t fault_address,
+                                         larativa_guarded_stack_info_t *out_info);
 bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_is_guard_address(uint64_t fault_address);
 
-#if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST)
+#if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST) || defined(LARATIVA_ACTUAL_STACK_OVERFLOW_TEST)
 uint64_t larativa_phys_active_tag_count(const char *tag);
 #endif
 #ifdef LARATIVA_GUARDED_STACK_FAULT_TEST

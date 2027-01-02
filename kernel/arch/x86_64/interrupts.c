@@ -7,6 +7,10 @@
 #include "ioapic.h"
 #include "../../syscall/syscall.h"
 #include "ist.h"
+#include "../../mm/actual_stack_overflow_fault.h"
+#ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_TEST
+#include "../../mm/actual_stack_overflow_test.h"
+#endif
 
 #define PIC1_COMMAND 0x20u
 #define PIC1_DATA    0x21u
@@ -48,15 +52,15 @@ static void pic_send_eoi(uint64_t vector) {
     larativa_out8(PIC1_COMMAND, PIC_EOI);
 }
 
-static void print_exception(const larativa_interrupt_frame_t *frame) {
+static void print_exception(const larativa_interrupt_frame_t *frame, uint64_t cr2_snapshot) {
     larativa_serial_write("\n[LARATIVA KERNEL PANIC] Unhandled CPU exception\n");
     larativa_serial_write("  vector    = "); larativa_serial_write_u64(frame->vector); larativa_serial_write("\n");
     larativa_serial_write("  error     = "); larativa_serial_write_hex64(frame->error_code); larativa_serial_write("\n");
     if (frame->vector == 14u) {
-        uint64_t fault_address = larativa_read_cr2();
+        uint64_t fault_address = cr2_snapshot;
         larativa_serial_write("  CR2       = "); larativa_serial_write_hex64(fault_address); larativa_serial_write("\n");
         if (larativa_guarded_stack_is_guard_address(fault_address))
-            larativa_serial_write("  cause     = GUARDED STACK PAGE HIT (possible stack overflow/underflow)\n");
+            larativa_serial_write("  cause     = registered guarded-stack page fault; no exact current-task overflow match\n");
         larativa_serial_write("  PF bits   = ");
         larativa_serial_write((frame->error_code & 1ULL) ? "protection violation " : "not-present ");
         larativa_serial_write((frame->error_code & 2ULL) ? "write " : "read ");
@@ -76,11 +80,89 @@ static void print_exception(const larativa_interrupt_frame_t *frame) {
     larativa_serial_write("System halted to preserve diagnostic state.\n");
 }
 
+static void print_actual_stack_overflow(const larativa_interrupt_frame_t *frame,
+                                         uint64_t cr2_snapshot, uint64_t handler_rsp,
+                                         const larativa_guarded_stack_info_t *guard,
+                                         const larativa_scheduler_task_snapshot_t *task,
+                                         uint64_t ist4_base, uint64_t ist4_top) {
+    larativa_serial_write("\n[LARATIVA KERNEL PANIC] Exact guarded task kernel stack overflow\n");
+    larativa_serial_write("[KERNEL] Exact guarded task-kernel-stack overflow detected\n");
+    larativa_serial_write("  owner id/name = "); larativa_serial_write_u64(task->task_id);
+    larativa_serial_write("/"); larativa_serial_write(task->name);
+    larativa_serial_write("\n  kind/tag = task-kernel-stack/"); larativa_serial_write(guard->allocation_tag);
+    larativa_serial_write("\n  stack = ["); larativa_serial_write_hex64(guard->stack_base);
+    larativa_serial_write(","); larativa_serial_write_hex64(guard->stack_top);
+    larativa_serial_write(") low_guard="); larativa_serial_write_hex64(guard->guard_low);
+    larativa_serial_write(" high_guard="); larativa_serial_write_hex64(guard->guard_high);
+    larativa_serial_write("\n  vector/error = "); larativa_serial_write_u64(frame->vector);
+    larativa_serial_write("/"); larativa_serial_write_hex64(frame->error_code);
+    larativa_serial_write(" CR2="); larativa_serial_write_hex64(cr2_snapshot);
+    larativa_serial_write("\n  RIP="); larativa_serial_write_hex64(frame->rip);
+    larativa_serial_write(" saved_RSP="); larativa_serial_write_hex64(frame->rsp);
+    larativa_serial_write(" handler_RSP="); larativa_serial_write_hex64(handler_rsp);
+    larativa_serial_write("\n  IST4=["); larativa_serial_write_hex64(ist4_base);
+    larativa_serial_write(","); larativa_serial_write_hex64(ist4_top);
+    larativa_serial_write(") pages="); larativa_serial_write_u64(4u);
+    larativa_serial_write("\n");
+#ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_TEST
+    larativa_actual_stack_overflow_accounting_t accounting;
+    if (larativa_actual_stack_overflow_test_get_accounting(&accounting)) {
+        larativa_serial_write("[INFO] STACK_OVERFLOW_ACCOUNTING free_before=");
+        larativa_serial_write_u64(accounting.free_before);
+        larativa_serial_write(" free_after_create="); larativa_serial_write_u64(accounting.free_after_create);
+        larativa_serial_write(" alloc_count_before="); larativa_serial_write_u64(accounting.alloc_count_before);
+        larativa_serial_write(" alloc_count_after="); larativa_serial_write_u64(accounting.alloc_count_after);
+        larativa_serial_write(" task_stack_tag_before="); larativa_serial_write_u64(accounting.task_stack_tag_before);
+        larativa_serial_write(" task_stack_tag_after="); larativa_serial_write_u64(accounting.task_stack_tag_after);
+        larativa_serial_write("\n");
+    }
+    larativa_serial_write("[PASS] ACTUAL_STACK_OVERFLOW_DETECTED owner=");
+    larativa_serial_write_u64(task->task_id);
+    larativa_serial_write(" cr2="); larativa_serial_write_hex64(cr2_snapshot);
+    larativa_serial_write(" rip="); larativa_serial_write_hex64(frame->rip);
+    larativa_serial_write(" saved_rsp="); larativa_serial_write_hex64(frame->rsp);
+    larativa_serial_write(" handler_rsp="); larativa_serial_write_hex64(handler_rsp);
+    larativa_serial_write("\n");
+#endif
+#ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_TEST
+    larativa_serial_write("[PANIC] ACTUAL_STACK_OVERFLOW_FAIL_CLOSED; task will not resume and stack will not be reclaimed\n");
+#else
+    larativa_serial_write("[PANIC] KERNEL_TASK_STACK_OVERFLOW_FAIL_CLOSED; task will not resume and stack will not be reclaimed\n");
+#endif
+}
+
+static bool actual_stack_overflow_matches(const larativa_interrupt_frame_t *frame,
+                                          uint64_t cr2_snapshot, uint64_t handler_rsp,
+                                          larativa_guarded_stack_info_t *out_guard,
+                                          larativa_scheduler_task_snapshot_t *out_task,
+                                          uint64_t *out_ist4_base, uint64_t *out_ist4_top) {
+    if (!frame || !out_guard || !out_task || !out_ist4_base || !out_ist4_top ||
+        frame->vector != 14u || (frame->cs & 3u) != 0u) return false;
+    if (!larativa_guarded_stack_lookup_guard(cr2_snapshot, out_guard) ||
+        !larativa_scheduler_get_current_task_snapshot(out_task) ||
+        !larativa_ist_page_fault_stack_bounds(out_ist4_base, out_ist4_top)) return false;
+    larativa_actual_stack_overflow_frame_t sample = {0};
+    sample.vector = frame->vector; sample.cs = frame->cs;
+    sample.error_code = frame->error_code; sample.cr2 = cr2_snapshot;
+    sample.rip = frame->rip; sample.saved_rsp = frame->rsp;
+    sample.handler_rsp = handler_rsp; sample.ist4_base = *out_ist4_base;
+    sample.ist4_top = *out_ist4_top; sample.guard_lookup_found = true;
+    sample.guard = *out_guard; sample.current_task_id = out_task->task_id;
+    sample.current_task_running = out_task->running;
+    for (uint32_t i = 0; i < LARATIVA_STACK_OWNER_NAME_MAX; ++i) {
+        sample.current_task_name[i] = out_task->name[i];
+        if (out_task->name[i] == '\0') break;
+    }
+    sample.current_stack = out_task->kernel_stack;
+    return larativa_actual_stack_overflow_classify(&sample);
+}
+
 larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
     larativa_interrupt_frame_t *frame, uint64_t handler_rsp) {
 #ifndef LARATIVA_IST_FOUNDATION_TEST
     (void)handler_rsp;
 #endif
+    uint64_t cr2_snapshot = (frame && frame->vector == 14u) ? larativa_read_cr2() : 0u;
     if (!frame) fatal_halt();
 
     /* INT3 is an intentional, recoverable breakpoint used during bring-up. */
@@ -118,7 +200,7 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
     /* The test classifier requires handler RSP inside IST4 and saved RSP outside it. */
     if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
         uint64_t recovery_rip = 0;
-        if (larativa_ist_foundation_try_recover(frame, handler_rsp, &recovery_rip)) {
+        if (larativa_ist_foundation_try_recover(frame, handler_rsp, cr2_snapshot, &recovery_rip)) {
             frame->rip = recovery_rip;
             return frame;
         }
@@ -130,12 +212,25 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
     if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
         uint64_t recovery_rip = 0;
         if (larativa_guarded_stack_fault_try_recover(frame->vector, frame->cs,
-                larativa_read_cr2(), frame->error_code, frame->rip, &recovery_rip)) {
+                cr2_snapshot, frame->error_code, frame->rip, &recovery_rip)) {
             frame->rip = recovery_rip;
             return frame;
         }
     }
 #endif
+
+    /* Exact kernel task-stack overflow is fail-closed; this path never schedules or reaps. */
+    if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
+        larativa_guarded_stack_info_t guard = {0};
+        larativa_scheduler_task_snapshot_t task = {0};
+        uint64_t ist4_base = 0u, ist4_top = 0u;
+        if (actual_stack_overflow_matches(frame, cr2_snapshot, handler_rsp,
+                &guard, &task, &ist4_base, &ist4_top)) {
+            print_actual_stack_overflow(frame, cr2_snapshot, handler_rsp,
+                                        &guard, &task, ist4_base, ist4_top);
+            fatal_halt();
+        }
+    }
 
     /* User-mode faults are security events and terminate only the offending task. */
     if (frame->vector < 32u && (frame->cs & 3u) == 3u &&
@@ -145,7 +240,7 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
         uint64_t fault_address = frame->rip;
         if (frame->vector == 14u) {
             violation = LARATIVA_SECURITY_USER_PAGE_FAULT;
-            fault_address = larativa_read_cr2();
+            fault_address = cr2_snapshot;
         } else if (frame->vector == 13u) {
             violation = LARATIVA_SECURITY_USER_GENERAL_PROTECTION;
         }
@@ -156,7 +251,7 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
         larativa_serial_write_u64(frame->vector);
         if (frame->vector == 14u) {
             larativa_serial_write(" cr2=");
-            larativa_serial_write_hex64(larativa_read_cr2());
+            larativa_serial_write_hex64(cr2_snapshot);
         }
         larativa_serial_write(" rip=");
         larativa_serial_write_hex64(frame->rip);
@@ -179,6 +274,6 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
         return frame;
     }
 
-    print_exception(frame);
+    print_exception(frame, cr2_snapshot);
     fatal_halt();
 }

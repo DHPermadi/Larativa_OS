@@ -19,6 +19,9 @@
 #include "display/gpu.h"
 #include "browser/browser.h"
 #include "process/process.h"
+#ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_TEST
+#include "mm/actual_stack_overflow_test.h"
+#endif
 #ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 #include "process/memory_boundary_tests.h"
 #endif
@@ -185,7 +188,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     larativa_cli();
     larativa_serial_init();
     larativa_serial_write("\n==============================================\n");
-    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.9\n");
+    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.10\n");
     larativa_serial_write(" Independent x86-64 kernel bring-up\n");
     larativa_serial_write("==============================================\n");
 
@@ -394,6 +397,12 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
             larativa_desktop_set_task_id(desktop_task);
     }
 
+#ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_TEST
+    if (!larativa_actual_stack_overflow_test_prepare()) {
+        larativa_serial_write("[FATAL] Actual guarded task-stack overflow test preparation failed closed.\n");
+        larativa_cpu_halt();
+    }
+#endif
     larativa_serial_write("[READY] APIC + periodic timer + round-robin scheduler + per-task IPC prepared.\n");
     larativa_serial_write("[INFO] Scheduler remains single-core and ring-0 only; I/O APIC entries stay masked until explicitly routed.\n");
     larativa_scheduler_start();

@@ -5,15 +5,33 @@
 #define LARATIVA_STACK_VM_FLAGS (LARATIVA_VM_WRITE)
 
 #define LARATIVA_MAX_GUARDED_STACKS 64u
-typedef struct { uint64_t low; uint64_t high; bool active; } guard_record_t;
+typedef struct {
+    larativa_guarded_stack_info_t info;
+    bool active;
+} guard_record_t;
 static guard_record_t g_guard_records[LARATIVA_MAX_GUARDED_STACKS];
 
-static int register_guard(uint64_t low, uint64_t high) {
+static bool copy_identifier(char *destination, uint32_t capacity, const char *source,
+                            bool allow_empty) {
+    if (!destination || capacity == 0) return false;
+    if (!source) source = "";
+    uint32_t i = 0;
+    while (source[i] && i + 1u < capacity) {
+        destination[i] = source[i];
+        ++i;
+    }
+    if (source[i] != '\0') return false;
+    if (!allow_empty && i == 0) return false;
+    destination[i] = '\0';
+    return true;
+}
+
+static int register_guard(const larativa_guarded_stack_info_t *info) {
+    if (!info) return -1;
     for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i) {
         if (!g_guard_records[i].active) {
-            g_guard_records[i].low = low;
-            g_guard_records[i].high = high;
-            g_guard_records[i].active = true;
+            g_guard_records[i].info = *info;
+            g_guard_records[i].active = true; /* Publish only after the full metadata copy. */
             return (int)i;
         }
     }
@@ -29,8 +47,8 @@ static bool find_stack_slot(uint64_t slot_bytes, uint64_t *out_low_guard) {
         bool moved = false;
         for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i) {
             if (!g_guard_records[i].active) continue;
-            uint64_t active_end = g_guard_records[i].high + LARATIVA_PAGE_SIZE;
-            if (candidate < active_end && g_guard_records[i].low < candidate_end) {
+            uint64_t active_end = g_guard_records[i].info.guard_high + LARATIVA_PAGE_SIZE;
+            if (candidate < active_end && g_guard_records[i].info.guard_low < candidate_end) {
                 candidate = active_end;
                 moved = true;
                 break;
@@ -41,11 +59,22 @@ static bool find_stack_slot(uint64_t slot_bytes, uint64_t *out_low_guard) {
     return false;
 }
 
-bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *allocation_tag,
-                                           bool persistent, larativa_guarded_stack_t *out_stack) {
+bool larativa_guarded_stack_create_owned(uint64_t page_count, const char *allocation_tag,
+                                         larativa_stack_kind_t kind, uint32_t owner_task_id,
+                                         const char *owner_name, bool persistent,
+                                         larativa_guarded_stack_t *out_stack) {
     if (!out_stack || !allocation_tag || allocation_tag[0] == '\0' ||
-        page_count == 0 || page_count > 65536ULL) return false;
+        page_count == 0 || page_count > 65536ULL ||
+        kind > LARATIVA_STACK_KIND_IST_PAGE_FAULT) return false;
+    if (kind == LARATIVA_STACK_KIND_TASK_KERNEL) {
+        if (owner_task_id == LARATIVA_STACK_OWNER_ID_NONE || !owner_name || owner_name[0] == '\0')
+            return false;
+    } else if (owner_task_id != LARATIVA_STACK_OWNER_ID_NONE ||
+               (owner_name && owner_name[0] != '\0')) {
+        return false;
+    }
     out_stack->active = false;
+    out_stack->mapped = false;
 
     if (page_count > (UINT64_MAX / LARATIVA_PAGE_SIZE) - 2ULL) return false;
     uint64_t slot_pages = page_count + 2ULL;
@@ -59,13 +88,23 @@ bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *alloc
     uint64_t stack_base = low_guard + LARATIVA_PAGE_SIZE;
     uint64_t stack_top = stack_base + page_count * LARATIVA_PAGE_SIZE;
     uint64_t high_guard = stack_top;
-
     if (!larativa_vmm_map_range(stack_base, physical, page_count, LARATIVA_STACK_VM_FLAGS)) {
         (void)larativa_phys_free_pages(physical, page_count);
         return false;
     }
 
-    if (register_guard(low_guard, high_guard) < 0) {
+    larativa_guarded_stack_info_t info = {0};
+    info.guard_low = low_guard;
+    info.stack_base = stack_base;
+    info.stack_top = stack_top;
+    info.guard_high = high_guard;
+    info.physical_base = physical;
+    info.page_count = page_count;
+    info.kind = kind;
+    info.owner_task_id = owner_task_id;
+    if (!copy_identifier(info.allocation_tag, sizeof(info.allocation_tag), allocation_tag, false) ||
+        !copy_identifier(info.owner_name, sizeof(info.owner_name), owner_name, true) ||
+        register_guard(&info) < 0) {
         (void)larativa_vmm_unmap_range(stack_base, page_count);
         (void)larativa_phys_free_pages(physical, page_count);
         return false;
@@ -82,6 +121,12 @@ bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *alloc
     return true;
 }
 
+bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *allocation_tag,
+                                           bool persistent, larativa_guarded_stack_t *out_stack) {
+    return larativa_guarded_stack_create_owned(page_count, allocation_tag,
+        LARATIVA_STACK_KIND_GENERIC, LARATIVA_STACK_OWNER_ID_NONE, NULL,
+        persistent, out_stack);
+}
 bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack) {
     return larativa_guarded_stack_create_tagged(page_count, "guarded-stack", false, out_stack);
 }
@@ -95,8 +140,8 @@ bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack) {
     if (stack->physical_base &&
         !larativa_phys_free_pages(stack->physical_base, stack->page_count)) return false;
     for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i) {
-        if (g_guard_records[i].active && g_guard_records[i].low == stack->guard_low &&
-            g_guard_records[i].high == stack->guard_high) {
+        if (g_guard_records[i].active && g_guard_records[i].info.guard_low == stack->guard_low &&
+            g_guard_records[i].info.guard_high == stack->guard_high) {
             g_guard_records[i].active = false;
             break;
         }
@@ -114,8 +159,12 @@ bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack) {
 
 static bool guard_record_matches(const larativa_guarded_stack_t *stack) {
     for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i)
-        if (g_guard_records[i].active && g_guard_records[i].low == stack->guard_low &&
-            g_guard_records[i].high == stack->guard_high) return true;
+        if (g_guard_records[i].active && g_guard_records[i].info.guard_low == stack->guard_low &&
+            g_guard_records[i].info.guard_high == stack->guard_high &&
+            g_guard_records[i].info.stack_base == stack->stack_base &&
+            g_guard_records[i].info.stack_top == stack->stack_top &&
+            g_guard_records[i].info.physical_base == stack->physical_base &&
+            g_guard_records[i].info.page_count == stack->page_count) return true;
     return false;
 }
 
@@ -137,13 +186,26 @@ bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack) {
     return true;
 }
 
-bool larativa_guarded_stack_is_guard_address(uint64_t fault_address) {
+bool larativa_guarded_stack_lookup_guard(uint64_t fault_address,
+                                         larativa_guarded_stack_info_t *out_info) {
+    if (!out_info) return false;
     for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i) {
-        if (!g_guard_records[i].active) continue;
-        if ((fault_address >= g_guard_records[i].low &&
-             fault_address < g_guard_records[i].low + LARATIVA_PAGE_SIZE) ||
-            (fault_address >= g_guard_records[i].high &&
-             fault_address < g_guard_records[i].high + LARATIVA_PAGE_SIZE)) return true;
+        const guard_record_t *record = &g_guard_records[i];
+        if (!record->active) continue;
+        bool low = fault_address >= record->info.guard_low &&
+                   fault_address < record->info.guard_low + LARATIVA_PAGE_SIZE;
+        bool high = fault_address >= record->info.guard_high &&
+                    fault_address < record->info.guard_high + LARATIVA_PAGE_SIZE;
+        if (!low && !high) continue;
+        *out_info = record->info;
+        out_info->low_guard_hit = low;
+        out_info->high_guard_hit = high;
+        return true;
     }
     return false;
+}
+
+bool larativa_guarded_stack_is_guard_address(uint64_t fault_address) {
+    larativa_guarded_stack_info_t ignored;
+    return larativa_guarded_stack_lookup_guard(fault_address, &ignored);
 }

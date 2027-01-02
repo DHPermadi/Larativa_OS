@@ -37,6 +37,6 @@ assert "larativa_ist_foundation_try_recover(frame, handler_rsp" in interrupts
 assert "leaq -8(%rsp), %rdx" in stubs
 assert "callq larativa_interrupt_dispatch" in stubs
 assert "larativa_guarded_stack_create_tagged" in memory
-assert "allocation_tag, persistent" in guarded
+assert "larativa_guarded_stack_create_owned" in guarded and "allocation_tag" in guarded and "persistent" in guarded
 assert "translated != stack->physical_base + page * LARATIVA_PAGE_SIZE" in guarded
 print("PASS: IST4 PF / IST1 DF, tagged persistent 4-page guard stacks, activation ordering and handler-RSP contracts")

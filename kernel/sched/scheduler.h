@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "../include/larativa_kernel.h"
+#include "../mm/memory.h"
 
 #define LARATIVA_TASK_NAME_MAX 24u
 
@@ -14,6 +15,14 @@ typedef struct {
     uint32_t type;
     uint64_t value;
 } larativa_ipc_message_t;
+
+typedef struct {
+    uint32_t task_id;
+    bool running;
+    bool user_mode;
+    char name[LARATIVA_TASK_NAME_MAX];
+    larativa_guarded_stack_t kernel_stack;
+} larativa_scheduler_task_snapshot_t;
 
 typedef struct {
     uint64_t ticks;
@@ -35,6 +44,10 @@ uint32_t larativa_scheduler_create_user_task(const char *name, uint64_t address_
                                              uint64_t entry_point, uint64_t user_stack_base,
                                              uint64_t user_stack_top);
 uint32_t larativa_scheduler_current_task_id(void);
+/* Lock-free, read-only snapshots for the single-core interrupt fault path. */
+bool larativa_scheduler_get_current_task_snapshot(larativa_scheduler_task_snapshot_t *out_snapshot);
+bool larativa_scheduler_get_task_stack_snapshot(uint32_t task_id,
+                                                larativa_guarded_stack_t *out_stack);
 /* Counts boot-created user/dead tasks below an exclusive task ID whose scheduler resources are not fully reaped. */
 uint32_t larativa_scheduler_count_unreaped_boot_tasks_before(uint32_t exclusive_task_id);
 larativa_interrupt_frame_t *larativa_scheduler_exit_current_from_interrupt(larativa_interrupt_frame_t *frame);

@@ -15,6 +15,9 @@ case "$MEMORY_BOUNDARY_TEST" in 0|1) ;; *) echo 'LARATIVA_MEMORY_BOUNDARY_TEST m
 if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
   COMMON+=(-DLARATIVA_MEMORY_BOUNDARY_TEST=1)
 fi
+ROOM_ISOLATION_TEST="${LARATIVA_ROOM_ISOLATION_TEST:-0}"
+case "$ROOM_ISOLATION_TEST" in 0|1) ;; *) echo 'LARATIVA_ROOM_ISOLATION_TEST must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$ROOM_ISOLATION_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_ROOM_ISOLATION_TEST=1); fi
 GUARDED_STACK_FAULT_TEST="${LARATIVA_GUARDED_STACK_FAULT_TEST:-0}"
 case "$GUARDED_STACK_FAULT_TEST" in 0|1) ;; *) echo 'LARATIVA_GUARDED_STACK_FAULT_TEST must be 0 or 1' >&2; exit 1 ;; esac
 GUARDED_STACK_FAULT_NEGATIVE="${LARATIVA_GUARDED_STACK_FAULT_NEGATIVE:-0}"
@@ -158,6 +161,7 @@ SOURCES=(
 if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
   SOURCES+=("$ROOT/kernel/process/memory_boundary_tests.c")
 fi
+if [[ "$ROOM_ISOLATION_TEST" == "1" ]]; then SOURCES+=("$ROOT/kernel/process/room_isolation_tests.c"); fi
 if [[ "$ACTUAL_STACK_OVERFLOW_TEST" == "1" ]]; then
   SOURCES+=("$ROOT/kernel/mm/actual_stack_overflow_test.c")
 fi
@@ -197,6 +201,7 @@ fi
 if [[ "$ACTUAL_STACK_OVERFLOW_TEST" == "1" ]]; then
   ASSEMBLY_SOURCES+=("$ROOT/kernel/mm/actual_stack_overflow_probe.S")
 fi
+if [[ "$ROOM_ISOLATION_TEST" == "1" ]]; then ASSEMBLY_SOURCES+=("$ROOT/kernel/process/room_isolation_test.S"); fi
 for source in "${ASSEMBLY_SOURCES[@]}"; do
   relative="${source#"$ROOT"/}"
   object_name="${relative//\//_}"
@@ -226,7 +231,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.10"
+  echo "project-version: 0.10.11"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -238,6 +243,7 @@ fi
   echo "clock-validation-long: $CLOCK_VALIDATION_LONG"
   echo "elf-loader-smoke: $ELF_LOADER_SMOKE"
   echo "memory-boundary-test: $MEMORY_BOUNDARY_TEST"
+  echo "room-isolation-test: $ROOM_ISOLATION_TEST"
   echo "guarded-stack-fault-test: $GUARDED_STACK_FAULT_TEST"
   echo "guarded-stack-fault-negative: $GUARDED_STACK_FAULT_NEGATIVE"
   echo "ist-foundation-test: $IST_FOUNDATION_TEST"

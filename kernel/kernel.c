@@ -25,6 +25,9 @@
 #ifdef LARATIVA_MEMORY_BOUNDARY_TEST
 #include "process/memory_boundary_tests.h"
 #endif
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+#include "process/room_isolation_tests.h"
+#endif
 #ifdef LARATIVA_LARAFS_ELF_REBOOT_TEST
 #include "process/elf_vfs.h"
 #endif
@@ -188,7 +191,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     larativa_cli();
     larativa_serial_init();
     larativa_serial_write("\n==============================================\n");
-    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.10\n");
+    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.11\n");
     larativa_serial_write(" Independent x86-64 kernel bring-up\n");
     larativa_serial_write("==============================================\n");
 
@@ -378,6 +381,12 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     }
     if (!larativa_memory_boundary_tests_prepare(framebuffer_base)) {
         larativa_serial_write("[FAIL] M10 memory-boundary test fixture preparation failed.\n");
+        larativa_cpu_halt();
+    }
+#endif
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+    if (!larativa_room_isolation_tests_prepare()) {
+        larativa_serial_write("[FAIL] Room isolation probe preparation failed.\n");
         larativa_cpu_halt();
     }
 #endif

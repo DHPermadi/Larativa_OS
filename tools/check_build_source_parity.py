@@ -58,8 +58,14 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.10' in sh and "'project-version: 0.10.10'" in ps, "both build manifests must identify prototype 0.10.10"
-print("PASS: Linux and Windows toolchain manifests identify project version 0.10.10")
+assert 'project-version: 0.10.11' in sh and "'project-version: 0.10.11'" in ps, "both build manifests must identify prototype 0.10.11"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.11")
+
+assert "LARATIVA_ROOM_ISOLATION_TEST" in sh and "LARATIVA_ROOM_ISOLATION_TEST" in ps
+assert "room_isolation_tests.c" in sh and "room_isolation_tests.c" in ps
+assert "room_isolation_test.S" in sh and "room_isolation_test.S" in ps
+assert "room-isolation-test:" in sh and "room-isolation-test:" in ps
+print("PASS: Linux and Windows expose matching test-only room-isolation sources and manifest flag")
 
 assert "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in sh and "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in ps
 assert "actual_stack_overflow_test.c" in sh and "actual_stack_overflow_test.c" in ps

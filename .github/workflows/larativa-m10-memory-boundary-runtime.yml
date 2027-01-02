@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - larativa-0.10.9-ist-foundation
+      - larativa-0.10.11-room-isolation-probe
     paths:
       - ".github/workflows/larativa-m10-memory-boundary-runtime.yml"
       - "tools/run_m10_memory_boundary_qemu.sh"
@@ -169,7 +170,7 @@ jobs:
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           bash build.sh 2>&1 | tee "$EVIDENCE/default-build.log"
           python3 tools/check_memory_manager.py 2>&1 | tee "$EVIDENCE/memory-manager-pe-check.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-test: 0' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-test: 0' build/TOOLCHAIN.txt
@@ -196,7 +197,7 @@ jobs:
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_MEMORY_BOUNDARY_TEST=1 bash build.sh 2>&1 | tee "$EVIDENCE/memory-boundary-build.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'memory-boundary-test: 1' build/TOOLCHAIN.txt
           cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-memory-boundary.EFI"
           cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-memory-boundary.txt"
@@ -219,7 +220,7 @@ jobs:
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_IST_FOUNDATION_TEST=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-positive-build.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-negative: 0' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-test: 1' build/TOOLCHAIN.txt
@@ -235,7 +236,7 @@ jobs:
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-m3-negative-build.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-negative: 1' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-test: 0' build/TOOLCHAIN.txt
@@ -251,7 +252,7 @@ jobs:
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
           LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_IST_FOUNDATION_TEST=1 LARATIVA_IST_FOUNDATION_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-ist-negative-build.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-negative: 0' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-test: 1' build/TOOLCHAIN.txt

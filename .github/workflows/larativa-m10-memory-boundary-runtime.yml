@@ -23,6 +23,7 @@ on:
       - "kernel/arch/x86_64/interrupts.c"
       - "kernel/include/larativa_kernel.h"
       - "kernel/mm/guarded_stack.c"
+      - "kernel/mm/memory.h"
       - "kernel/mm/diagnostics.c"
       - "kernel/mm/phys.c"
       - "kernel/mm/guarded_stack_fault.h"
@@ -40,6 +41,7 @@ on:
       - "build.ps1"
       - "tests/run_host_tests.sh"
       - "tests/test_guarded_stack_fault_classifier.c"
+      - "tests/test_ist_foundation_classifier.c"
       - "tools/check_build_source_parity.py"
       - "tools/check_memory_boundary.py"
 permissions:
@@ -259,7 +261,7 @@ jobs:
           done
           {
             echo "workflow_commit=$GITHUB_SHA"
-            echo "implementation_parent=9df07b95301eac095cf7b1376a7accf895e49a3e"
+            echo "base_commit=9df07b95301eac095cf7b1376a7accf895e49a3e"
             echo "host_static=$(cat "$EVIDENCE/host-static-verdict.txt")"
             echo "desktop=$(cat "$EVIDENCE/desktop-verdict.txt")"
             echo "ring3_boundary=$(cat "$EVIDENCE/ring3-boundary-verdict.txt")"

@@ -91,7 +91,8 @@ validate_negative() {
 }
 
 run_vm() {
-  local efi="$1" label="$2" mode="$3" dir="$OUT/$label"
+  local efi="$1" label="$2" mode="$3"
+  local dir="$OUT/$label"
   mkdir -p "$dir/boot/EFI/BOOT"
   cp "$efi" "$dir/boot/EFI/BOOT/BOOTX64.EFI"
   cp "$OVMF_VARS" "$dir/OVMF_VARS.fd"

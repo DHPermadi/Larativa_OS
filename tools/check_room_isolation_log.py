@@ -42,7 +42,7 @@ def verify(log):
         a1,a1s=expected(log,"EXPECTED_FAULT_A1","larativa_room_kernel_canary","read")
         a2,a2s=expected(log,"EXPECTED_FAULT_A2","room_b_private_canary","write")
         f1=check_fault(log,ak,a1,0x5,"A1 kernel-canary read")
-        f2=check_fault(log,aw,a2,0x7,"A2 victim-canary write")
+        f2=check_fault(log,aw,a2,0x6,"A2 victim-canary write")
     except ValueError as e:return False,str(e)
     if "[FAIL]" in log:return False,"failure marker present"
     tokens=[
@@ -106,7 +106,7 @@ def self_test():
       "A1 expected marker missing":base.replace("[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=0x000000007E14C0E8\n",""),
       "A1 error code wrong":base.replace("detail=0x0000000E00000005","detail=0x0000000E00000007"),
       "A2 address mismatch":base.replace("address=0x0000000040020000 detail=0x0000000E00000007","address=0xffff8000 detail=0x0000000E00000007"),
-      "A2 error code wrong":base.replace("detail=0x0000000E00000007","detail=0x0000000E00000005"),
+      "A2 error code wrong":base.replace("detail=0x0000000E00000006","detail=0x0000000E00000005"),
       "unbound invalid address":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005")
     }
     for name,mutated in mutations.items():

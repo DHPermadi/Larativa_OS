@@ -41,7 +41,7 @@ static bool run_room_reuse_scrubbing_probe(void) {
     uint32_t a = larativa_process_spawn_room_reuse_scrub_image(
         larativa_room_reuse_a_start,
         (uint64_t)(larativa_room_reuse_a_end - larativa_room_reuse_a_start),
-        "room-reuse-room-a", false, NULL, a_frames);
+        "room-reuse-room-a", false, a_frames);
     if (a == UINT32_MAX) { fail("ROOM_REUSE_A_SPAWN_FAILED"); return false; }
     larativa_serial_write("[ROOM-REUSE] A_SPAWNED task=");
     larativa_serial_write_u64(a);
@@ -54,7 +54,7 @@ static bool run_room_reuse_scrubbing_probe(void) {
     uint32_t b = larativa_process_spawn_room_reuse_scrub_image(
         larativa_room_reuse_b_start,
         (uint64_t)(larativa_room_reuse_b_end - larativa_room_reuse_b_start),
-        "room-reuse-room-b", true, a_frames, b_frames);
+        "room-reuse-room-b", true, b_frames);
     if (b == UINT32_MAX) { fail("ROOM_REUSE_B_EXACT_FRAME_REUSE_FAILED"); return false; }
     for (uint32_t i = 0; i < 3u; ++i) {
         if (a_frames[i] == 0 || b_frames[i] != a_frames[i]) {

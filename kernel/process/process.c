@@ -686,10 +686,9 @@ static void log_room_reuse_frame(const char *owner, uint32_t index, uint64_t phy
    those exact frames. B receives no physical address in its user-mode image. */
 uint32_t larativa_process_spawn_room_reuse_scrub_image(
     const uint8_t *image, uint64_t image_size, const char *name, bool reuse,
-    const uint64_t *reuse_frames, uint64_t *out_frames) {
+    uint64_t *out_frames) {
     if (!image || image_size == 0u || image_size > LARATIVA_PAGE_SIZE ||
-        !larativa_vmm_nx_available() || !out_frames ||
-        (reuse && !reuse_frames)) return UINT32_MAX;
+        !larativa_vmm_nx_available() || !out_frames) return UINT32_MAX;
 
     uint64_t irq_flags = larativa_irq_save();
     larativa_process_record_t *record = reserve_record();
@@ -732,9 +731,7 @@ uint32_t larativa_process_spawn_room_reuse_scrub_image(
         page->virtual_address = user_region + LARATIVA_ROOM_REUSE_FIRST_OFFSET +
                                 ((uint64_t)i * LARATIVA_PAGE_SIZE);
         if (reuse) {
-            if (reuse_frames[i] == 0 ||
-                !larativa_phys_claim_scrubbed_test_page(reuse_frames[i])) goto reuse_fail;
-            page->physical_address = reuse_frames[i];
+            page->physical_address = larativa_phys_alloc_pages(1u, 1u, "room-reuse-B", false);
         } else {
             page->physical_address = larativa_phys_alloc_pages(1u, 1u, "room-reuse-A", false);
         }

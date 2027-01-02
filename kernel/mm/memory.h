@@ -80,7 +80,6 @@ uint64_t larativa_phys_alloc_pages(uint64_t page_count, uint64_t alignment_pages
                                    const char *tag, bool persistent);
 bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count);
 #ifdef LARATIVA_ROOM_ISOLATION_TEST
-bool larativa_phys_claim_scrubbed_test_page(uint64_t physical_base);
 #endif
 void larativa_phys_get_stats(larativa_memory_stats_t *out_stats);
 void larativa_phys_dump_stats(void);

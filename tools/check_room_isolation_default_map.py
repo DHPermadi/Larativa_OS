@@ -3,7 +3,7 @@
 from pathlib import Path
 import argparse, re, sys
 FORBIDDEN=("larativa_room_","larativa_process_task_get_root","larativa_process_task_mapping_absent",
-           "larativa_phys_claim_scrubbed_test_page","larativa_process_spawn_room_reuse_scrub_image")
+           "larativa_process_spawn_room_reuse_scrub_image")
 def verify(text):
     found=[token for token in FORBIDDEN if re.search(re.escape(token),text)]
     if found:return False,"forbidden default-map symbol(s): "+", ".join(found)

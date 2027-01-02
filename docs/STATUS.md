@@ -1,4 +1,79 @@
-# LARATIVA OS — Current Status (Prototype 0.10.10)
+# LARATIVA OS — Current Status (Prototype 0.10.11)
+
+
+## Prototype 0.10.11 — Two-Room Memory and Fault Isolation Probe (v0.1A)
+
+- **Closure: PASS on QEMU/OVMF only.** The accepted prototype validates two-room memory and fault isolation through a dedicated test-mode probe. It is not a claim of a complete sandbox, hypervisor-equivalent isolation, or enterprise readiness.
+- **Source and squash identity:** audited probe branch `larativa-0.10.11-room-isolation-probe` at `056d4d9f652869525130b0a67196fa900ade1546`; squash merge on `main` at `5c2bdc4a33f057f0f10521246f5b81f55d422cde` (PR #1). Both commits resolve to the exact same Git tree `b9a9bebe235c30a1d56937af4032e7df56f9251b`. The source snapshot and the squash snapshot therefore have no file-content or path differences.
+- **Runtime scope:** the Two-Room workflow completed three independent QEMU/OVMF boots. Each boot passed the same A1/A2 address and Page Fault checks, kept room B alive, preserved B's canary, and completed replacement room C using a separate root address space.
+- **A1 — kernel canary read isolation:** expected and observed fault address `0x000000007E14B0E8`; Page Fault vector 14, error code `0x5` (combined event detail `0x0000000E00000005`). The checker reported exact A1 address and error-code agreement.
+- **A2 — room B private canary write isolation:** expected and observed fault address `0x0000008000020000`; Page Fault vector 14, error code `0x6` (combined event detail `0x0000000E00000006`). The checker reported exact A2 address and error-code agreement.
+- **Survivor and replacement evidence:** room B emitted `ROOM_B_ALIVE_AFTER_FAULTS` and `ROOM_B_CANARY_UNCHANGED`. Room C emitted `ROOM_C_COMPLETED`; its spawn marker recorded `root_separate_from_B=1`, `old_A_roots_reaped=1`, `victim_canary_mapping_absent=1`, and `dead_A_mapping_absent=1`. The marker identifies C as a replacement task; it does not prove a broader process-identity or capability system.
+- **Ordered-log checker:** all 14 negative mutations were rejected:
+  1. B dies.
+  2. B canary changes.
+  3. Marker order is wrong.
+  4. A1 address mismatch.
+  5. A1 expected marker missing.
+  6. A1 error code wrong.
+  7. A2 address mismatch.
+  8. A2 error code wrong.
+  9. Unbound invalid address.
+  10. C attribute missing.
+  11. C attribute value zero.
+  12. C task ID nonnumeric.
+  13. C trailing garbage.
+  14. C unknown structured attribute.
+  
+  The workflow emitted `PASS ordered checker negative tests (14 mutations)`.
+- **Default build isolation:** the default map contained no room-isolation fixture or query symbols. The default-map checker's synthetic negative tests passed, including rejection of room-isolation symbols and the process-task root/mapping query symbols. The default toolchain manifest was:
+  
+  ```text
+  project-version: 0.10.11
+  memory-boundary-test: 0
+  room-isolation-test: 0
+  ```
+
+### Exact-main and branch workflow evidence
+
+The following runs were completed on the exact squash commit `5c2bdc4a33f057f0f10521246f5b81f55d422cde` unless marked as the source-branch run:
+
+| Workflow | Run | Trigger | Result | Elapsed |
+|---|---:|---|---|---:|
+| M10 + M3 Guard-Page Fault Acceptance | #34 (53314417011) | push on main | **PASS** | 3m 34s |
+| Task 2 LaraFS ELF VFS acceptance | #58 (53314416999) | push on main | **PASS** | 42m 37s |
+| Actual Guarded Task Stack Overflow Acceptance | #24 (53314416990) | push on main | **PASS** | 4m 50s |
+| Two-Room Isolation Probe | #13 (53321841051) | manual dispatch on main | **PASS** | 3m 24s |
+| Two-Room Isolation Probe | #12 (53308282886) | source-branch run on `056d4d9f652869525130b0a67196fa900ade1546` | **PASS** | 2m 48s |
+
+### Acceptance assessment
+
+| Dimension | Result | Boundary |
+|---|---|---|
+| Small | **PASS** | The dedicated probe and checker are narrowly scoped. |
+| Fast | **NOT VERIFIED** | No performance benchmark was run. |
+| Strict | **PASS** | The ordered checker rejected all 14 negative mutations. |
+| Auditable | **PASS** | Commit/tree identity, workflow runs, boot markers, fault addresses, error codes, default map and manifest are recorded. |
+| Hardened | **PASS within the probe boundary only** | This does not establish complete sandbox security or production security assurance. |
+
+### Explicit NOT VERIFIED limits
+
+- Memory scrubbing and physical-page reuse after room teardown.
+- Generation and separation of App ID, Room Instance ID, and Process ID.
+- Capability-based IPC and its isolation properties.
+- DMA/IOMMU isolation.
+- SMP behavior and per-CPU isolation.
+- Secure Boot behavior.
+- Physical hardware behavior; accepted runtime evidence is QEMU/OVMF.
+- Performance and scalability benchmarks.
+- Completeness of the sandbox/security boundary.
+- Enterprise readiness or production certification.
+
+Do not interpret this prototype as a complete sandbox, a hypervisor-equivalent security boundary, or an enterprise-ready isolation platform.
+
+---
+
+## Previous release notes (preserved)
 
 Status membedakan source/build/host/static validation dari runtime QEMU/OVMF dan hardware acceptance. Task 1 dilaporkan pengguna lulus tiga boot pada commit `a00aaa3c7010eb8a0800d9982d31d5e41f8c5463`. Task 2 sebelumnya gagal pada clock accuracy gate di run #11 attempts 1–2 dan run #12; setelah satu perubahan source yang disetujui (watchdog iterasi 100.000.000 menjadi 300.000.000), exact-commit Task 2 run #13 **PASS** pada QEMU/OVMF, termasuk clock 15 detik, H1/H2, LaraFS dua boot, ELF VFS dan tiga stress-run ELF reaper. M10 tetap merupakan acceptance terpisah dan **PASS** pada run #4.
 

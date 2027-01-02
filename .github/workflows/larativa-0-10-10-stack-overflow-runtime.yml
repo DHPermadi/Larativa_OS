@@ -1,10 +1,11 @@
-name: LARATIVA OS Prototype 0.10.10 Actual Guarded Task Stack Overflow Acceptance
+name: LARATIVA OS Prototype 0.10.11 Actual Guarded Task Stack Overflow Acceptance
 
 on:
   push:
     branches:
       - larativa-0.10.10-stack-overflow-detection
       - main
+      - larativa-0.10.11-room-isolation-probe
     paths:
       - ".github/workflows/**"
       - "boot/**"
@@ -126,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           bash build.sh 2>&1 | tee "$EVIDENCE_DIR/default-build.log"
-          grep -Fq 'project-version: 0.10.10' build/TOOLCHAIN.txt
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-test: 0' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-negative-other-owner: 0' build/TOOLCHAIN.txt
           grep -Fq 'actual-stack-overflow-negative-high-guard: 0' build/TOOLCHAIN.txt

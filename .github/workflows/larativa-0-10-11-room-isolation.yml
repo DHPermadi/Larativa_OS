@@ -1,0 +1,124 @@
+name: LARATIVA OS Prototype 0.10.11 Two-Room Isolation Probe
+on:
+  push:
+    branches:
+      - larativa-0.10.11-room-isolation-probe
+    paths:
+      - ".github/workflows/larativa-0-10-11-room-isolation.yml"
+      - "kernel/process/room_isolation_tests.c"
+      - "kernel/process/room_isolation_tests.h"
+      - "kernel/process/room_isolation_test.S"
+      - "kernel/process/process.c"
+      - "kernel/process/process.h"
+      - "kernel/kernel.c"
+      - "kernel/mm/**"
+      - "kernel/sched/**"
+      - "kernel/arch/x86_64/interrupts.c"
+      - "build.sh"
+      - "build.ps1"
+      - "tools/check_build_source_parity.py"
+      - "tools/check_room_isolation_log.py"
+      - "tools/run_room_isolation_qemu.sh"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  two-room-probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact clean source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Verify exact source identity and clean checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor 76d90866308fe4f16dc6fcf40147024a9db42a08 "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/room-isolation-evidence"
+          printf 'NOT RUN\n' > "$RUNNER_TEMP/room-isolation-evidence/probe-verdict.txt"
+          printf 'NOT RUN\n' > "$RUNNER_TEMP/room-isolation-evidence/negative-checker-verdict.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/room-isolation-evidence/commit-sha.txt"
+          git diff --stat 6b702142f3f95d3fb569f04901882ea0b4f9f1b1 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/diff-stat.txt"
+          git diff --name-status 6b702142f3f95d3fb569f04901882ea0b4f9f1b1 "$GITHUB_SHA" > "$RUNNER_TEMP/room-isolation-evidence/changed-files.txt"
+      - name: Install pinned LLVM 17.0.6, QEMU and OVMF
+        shell: bash
+        run: |
+          set -euo pipefail
+          LLVM_ARCHIVE="clang+llvm-17.0.6-x86_64-linux-gnu-ubuntu-22.04.tar.xz"
+          LLVM_SHA256=884ee67d647d77e58740c1e645649e29ae9e8a6fe87c1376be0f3a30f3cc9ab3
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.6/$LLVM_ARCHIVE" \
+            --output "$RUNNER_TEMP/$LLVM_ARCHIVE"
+          echo "$LLVM_SHA256  $RUNNER_TEMP/$LLVM_ARCHIVE" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/llvm-17.0.6"
+          tar -xJf "$RUNNER_TEMP/$LLVM_ARCHIVE" --strip-components=1 -C "$RUNNER_TEMP/llvm-17.0.6"
+          sudo ln -sf "$RUNNER_TEMP/llvm-17.0.6/bin/clang" /usr/local/bin/clang
+          sudo ln -sf "$RUNNER_TEMP/llvm-17.0.6/bin/lld-link" /usr/local/bin/lld-link
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf python3
+          if [[ -f /usr/share/OVMF/OVMF_CODE.fd && -f /usr/share/OVMF/OVMF_VARS.fd ]]; then
+            OVMF_CODE=/usr/share/OVMF/OVMF_CODE.fd
+            OVMF_VARS=/usr/share/OVMF/OVMF_VARS.fd
+            echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+            echo "OVMF_VARS=$OVMF_VARS" >> "$GITHUB_ENV"
+          elif [[ -f /usr/share/OVMF/OVMF_CODE_4M.fd && -f /usr/share/OVMF/OVMF_VARS_4M.fd ]]; then
+            OVMF_CODE=/usr/share/OVMF/OVMF_CODE_4M.fd
+            OVMF_VARS=/usr/share/OVMF/OVMF_VARS_4M.fd
+            echo "OVMF_CODE=$OVMF_CODE" >> "$GITHUB_ENV"
+            echo "OVMF_VARS=$OVMF_VARS" >> "$GITHUB_ENV"
+          else
+            echo "OVMF CODE/VARS pair missing" >&2
+            exit 1
+          fi
+          {
+            clang --version | head -1
+            lld-link --version | head -1
+            qemu-system-x86_64 --version | head -1
+            dpkg-query -W ovmf
+            sha256sum "$OVMF_CODE" "$OVMF_VARS"
+          } | tee "$RUNNER_TEMP/room-isolation-evidence/toolchain-firmware.txt"
+      - name: Run host tests, source parity and negative checker mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/run_host_tests.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/host-tests.log"
+          python3 tools/check_build_source_parity.py 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build-source-parity.log"
+          python3 tools/check_room_isolation_log.py --self-test 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/negative-checker.log"
+          printf 'PASS\n' > "$RUNNER_TEMP/room-isolation-evidence/negative-checker-verdict.txt"
+      - name: Build test-only Prototype 0.10.11 EFI from clean checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build
+          LARATIVA_ROOM_ISOLATION_TEST=1 bash build.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build.log"
+          grep -Fq 'project-version: 0.10.11' build/TOOLCHAIN.txt
+          grep -Fq 'room-isolation-test: 1' build/TOOLCHAIN.txt
+          grep -Fq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
+          cp build/BOOTX64.EFI "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.EFI"
+          cp build/TOOLCHAIN.txt "$RUNNER_TEMP/room-isolation-evidence/TOOLCHAIN-room-isolation.txt"
+          cp build/BOOTX64.map "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.map"
+          sha256sum "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.EFI" \
+            > "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.EFI.sha256"
+      - name: Run three independent QEMU/OVMF room-isolation boots
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tools/run_room_isolation_qemu.sh \
+            "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-room-isolation.EFI" \
+            "$OVMF_CODE" "$OVMF_VARS" "$RUNNER_TEMP/room-isolation-evidence/qemu"
+          printf 'PASS\n' > "$RUNNER_TEMP/room-isolation-evidence/probe-verdict.txt"
+      - name: Upload exact-commit probe and runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: larativa-os-0.10.11-two-room-isolation-evidence
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/room-isolation-evidence/**
+            build/TOOLCHAIN.txt
+            build/BOOTX64.map

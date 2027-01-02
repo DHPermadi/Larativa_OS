@@ -420,6 +420,29 @@ bool larativa_process_task_active(uint32_t task_id) {
 
 uint64_t larativa_process_reaped_count(void) { return g_process_reaped_count; }
 
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+bool larativa_process_task_get_root(uint32_t task_id, uint64_t *out_root) {
+    if (!out_root) return false;
+    bool found = false;
+    uint64_t flags = larativa_irq_save();
+    for (uint32_t i = 0; i < LARATIVA_MAX_PROCESS_RECORDS; ++i) {
+        const larativa_process_record_t *record = &g_process_records[i];
+        if (record->used && record->active && record->task_id == task_id) {
+            *out_root = record->root;
+            found = true;
+            break;
+        }
+    }
+    larativa_irq_restore(flags);
+    return found;
+}
+bool larativa_process_task_mapping_absent(uint32_t task_id, uint64_t address) {
+    uint64_t root = 0;
+    if (!larativa_process_task_get_root(task_id, &root)) return false;
+    return !larativa_vmm_space_user_range(root, address, 1u, false, false);
+}
+#endif
+
 #ifdef LARATIVA_ENABLE_PROCESS_REAPER_STRESS
 static uint32_t count_used_process_records(void) {
     uint32_t count = 0;
@@ -539,7 +562,7 @@ void LARATIVA_MS_ABI larativa_process_reaper_stress_task(void *argument) {
 #endif
 
 
-#ifdef LARATIVA_MEMORY_BOUNDARY_TEST
+#if defined(LARATIVA_MEMORY_BOUNDARY_TEST) || defined(LARATIVA_ROOM_ISOLATION_TEST)
 uint32_t larativa_process_spawn_memory_test_image(const uint8_t *image,
                                                    uint64_t image_size,
                                                    const char *name,

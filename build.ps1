@@ -19,6 +19,9 @@ $Common = @('--target=x86_64-pc-win32-coff', '-std=c11', '-O2', '-ffreestanding'
 $MemoryBoundaryTest = if ($env:LARATIVA_MEMORY_BOUNDARY_TEST) { $env:LARATIVA_MEMORY_BOUNDARY_TEST } else { '0' }
 if ($MemoryBoundaryTest -notin @('0', '1')) { throw 'LARATIVA_MEMORY_BOUNDARY_TEST must be 0 or 1' }
 if ($MemoryBoundaryTest -eq '1') { $Common += '-DLARATIVA_MEMORY_BOUNDARY_TEST=1' }
+$RoomIsolationTest = if ($env:LARATIVA_ROOM_ISOLATION_TEST) { $env:LARATIVA_ROOM_ISOLATION_TEST } else { '0' }
+if ($RoomIsolationTest -notin @('0', '1')) { throw 'LARATIVA_ROOM_ISOLATION_TEST must be 0 or 1' }
+if ($RoomIsolationTest -eq '1') { $Common += '-DLARATIVA_ROOM_ISOLATION_TEST=1' }
 $GuardedStackFaultTest = if ($env:LARATIVA_GUARDED_STACK_FAULT_TEST) { $env:LARATIVA_GUARDED_STACK_FAULT_TEST } else { '0' }
 if ($GuardedStackFaultTest -notin @('0', '1')) { throw 'LARATIVA_GUARDED_STACK_FAULT_TEST must be 0 or 1' }
 $GuardedStackFaultNegative = if ($env:LARATIVA_GUARDED_STACK_FAULT_NEGATIVE) { $env:LARATIVA_GUARDED_STACK_FAULT_NEGATIVE } else { '0' }
@@ -124,6 +127,7 @@ $Sources = @(
     'kernel\mm\protect_image.c'
 )
 if ($MemoryBoundaryTest -eq '1') { $Sources += 'kernel\process\memory_boundary_tests.c' }
+if ($RoomIsolationTest -eq '1') { $Sources += 'kernel\process\room_isolation_tests.c' }
 if ($ActualStackOverflowTest -eq '1') { $Sources += 'kernel\mm\actual_stack_overflow_test.c' }
 if ($ElfLoaderSmoke -eq '1') {
     & python (Join-Path $Root 'tools\generate_elf_smoke_image.py') `
@@ -155,6 +159,7 @@ if ($MemoryBoundaryTest -eq '1') { $AssemblySources += 'kernel\process\memory_bo
 if ($GuardedStackFaultTest -eq '1') { $AssemblySources += 'kernel\mm\guarded_stack_fault.S' }
 if ($IstFoundationTest -eq '1') { $AssemblySources += 'kernel\arch\x86_64\ist_probe.S' }
 if ($ActualStackOverflowTest -eq '1') { $AssemblySources += 'kernel\mm\actual_stack_overflow_probe.S' }
+if ($RoomIsolationTest -eq '1') { $AssemblySources += 'kernel\process\room_isolation_test.S' }
 foreach ($Source in $AssemblySources) {
     $Input = Join-Path $Root $Source
     $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
@@ -185,7 +190,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.10',
+    'project-version: 0.10.11',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -197,6 +202,7 @@ $ToolchainLines = @(
     "clock-validation-long: $ClockValidationLong",
     "elf-loader-smoke: $ElfLoaderSmoke",
     "memory-boundary-test: $MemoryBoundaryTest",
+    "room-isolation-test: $RoomIsolationTest",
     "guarded-stack-fault-test: $GuardedStackFaultTest",
     "guarded-stack-fault-negative: $GuardedStackFaultNegative",
     "ist-foundation-test: $IstFoundationTest",

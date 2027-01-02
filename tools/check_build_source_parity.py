@@ -42,8 +42,12 @@ assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in sh, "Linux build must pass s
 assert "LARATIVA_ENABLE_PROCESS_REAPER_STRESS=1" in ps, "Windows build must pass stress-mode guard to assembly"
 assert "LARATIVA_GUARDED_STACK_FAULT_TEST" in sh and "LARATIVA_GUARDED_STACK_FAULT_TEST" in ps, "both builds expose guarded-stack test mode"
 assert "LARATIVA_GUARDED_STACK_FAULT_NEGATIVE" in sh and "LARATIVA_GUARDED_STACK_FAULT_NEGATIVE" in ps, "both builds expose the negative CR2 variant"
-assert "guarded_stack_fault.S" in sh and "guarded_stack_fault.S" in ps, "both builds include test-only probe assembly"
-assert "guarded-stack-fault-test:" in sh and "guarded-stack-fault-test:" in ps, "both manifests record test mode"
+assert "LARATIVA_IST_FOUNDATION_TEST" in sh and "LARATIVA_IST_FOUNDATION_TEST" in ps, "both builds expose the IST test flag"
+assert "LARATIVA_IST_FOUNDATION_NEGATIVE" in sh and "LARATIVA_IST_FOUNDATION_NEGATIVE" in ps, "both builds expose the IST negative mismatch flag"
+assert "ist_probe.S" in sh and "ist_probe.S" in ps, "both builds include the test-only IST probe assembly"
+assert "ist-foundation-test:" in sh and "ist-foundation-test:" in ps, "both manifests record IST test mode"
+assert "guarded_stack_fault.S" in sh and "guarded_stack_fault.S" in ps, "both builds include M3 test-only probe assembly"
+assert "guarded-stack-fault-test:" in sh and "guarded-stack-fault-test:" in ps, "both manifests record M3 test mode"
 
 assert 'ELF_LOADER_SMOKE="${LARATIVA_ELF_LOADER_SMOKE:-0}"' in sh and 'LARATIVA_ELF_LOADER_SMOKE=1' in sh, "Linux build must gate the ELF runtime fixture behind an explicit smoke flag"
 assert "$ElfLoaderSmoke = if ($env:LARATIVA_ELF_LOADER_SMOKE)" in ps and "build\\elf_smoke_image.c" in ps, "Windows build must compile the generated build/ ELF runtime fixture"
@@ -54,7 +58,7 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.8' in sh and "'project-version: 0.10.8'" in ps, "both build manifests must identify prototype 0.10.8"
+assert 'project-version: 0.10.9' in sh and "'project-version: 0.10.9'" in ps, "both build manifests must identify prototype 0.10.9"
 print("PASS: Linux and Windows toolchain manifests identify project version 0.10.8")
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"

@@ -102,6 +102,9 @@ python3 "$ROOT/tools/check_reaper_baseline.py"
 clang -std=c11 -Wall -Wextra -Werror \
   "$ROOT/tests/test_guarded_stack_fault_classifier.c" -o "$TMP/test_guarded_stack_fault_classifier"
 "$TMP/test_guarded_stack_fault_classifier"
+clang -std=c11 -Wall -Wextra -Werror \
+  "$ROOT/tests/test_ist_foundation_classifier.c" -o "$TMP/test_ist_foundation_classifier"
+"$TMP/test_ist_foundation_classifier"
 
 python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
 python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"

@@ -25,6 +25,16 @@ if [[ "$GUARDED_STACK_FAULT_NEGATIVE" == "1" && "$GUARDED_STACK_FAULT_TEST" != "
 fi
 if [[ "$GUARDED_STACK_FAULT_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_GUARDED_STACK_FAULT_TEST=1); fi
 if [[ "$GUARDED_STACK_FAULT_NEGATIVE" == "1" ]]; then COMMON+=(-DLARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1); fi
+IST_FOUNDATION_TEST="${LARATIVA_IST_FOUNDATION_TEST:-0}"
+case "$IST_FOUNDATION_TEST" in 0|1) ;; *) echo 'LARATIVA_IST_FOUNDATION_TEST must be 0 or 1' >&2; exit 1 ;; esac
+IST_FOUNDATION_NEGATIVE="${LARATIVA_IST_FOUNDATION_NEGATIVE:-0}"
+case "$IST_FOUNDATION_NEGATIVE" in 0|1) ;; *) echo 'LARATIVA_IST_FOUNDATION_NEGATIVE must be 0 or 1' >&2; exit 1 ;; esac
+if [[ "$IST_FOUNDATION_NEGATIVE" == "1" && "$IST_FOUNDATION_TEST" != "1" ]]; then
+  echo 'LARATIVA_IST_FOUNDATION_NEGATIVE=1 requires LARATIVA_IST_FOUNDATION_TEST=1' >&2
+  exit 1
+fi
+if [[ "$IST_FOUNDATION_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_IST_FOUNDATION_TEST=1); fi
+if [[ "$IST_FOUNDATION_NEGATIVE" == "1" ]]; then COMMON+=(-DLARATIVA_IST_FOUNDATION_NEGATIVE=1); fi
 PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
 case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
@@ -87,6 +97,7 @@ SOURCES=(
   "$ROOT/kernel/kernel.c"
   "$ROOT/kernel/arch/x86_64/gdt.c"
   "$ROOT/kernel/arch/x86_64/idt.c"
+  "$ROOT/kernel/arch/x86_64/ist.c"
   "$ROOT/kernel/arch/x86_64/interrupts.c"
   "$ROOT/kernel/arch/x86_64/apic.c"
   "$ROOT/kernel/arch/x86_64/ioapic.c"
@@ -160,6 +171,9 @@ fi
 if [[ "$GUARDED_STACK_FAULT_TEST" == "1" ]]; then
   ASSEMBLY_SOURCES+=("$ROOT/kernel/mm/guarded_stack_fault.S")
 fi
+if [[ "$IST_FOUNDATION_TEST" == "1" ]]; then
+  ASSEMBLY_SOURCES+=("$ROOT/kernel/arch/x86_64/ist_probe.S")
+fi
 for source in "${ASSEMBLY_SOURCES[@]}"; do
   relative="${source#"$ROOT"/}"
   object_name="${relative//\//_}"
@@ -189,7 +203,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.8"
+  echo "project-version: 0.10.9"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -203,6 +217,8 @@ fi
   echo "memory-boundary-test: $MEMORY_BOUNDARY_TEST"
   echo "guarded-stack-fault-test: $GUARDED_STACK_FAULT_TEST"
   echo "guarded-stack-fault-negative: $GUARDED_STACK_FAULT_NEGATIVE"
+  echo "ist-foundation-test: $IST_FOUNDATION_TEST"
+  echo "ist-foundation-negative: $IST_FOUNDATION_NEGATIVE"
   echo "larafs-elf-reboot-test: $LARAFS_ELF_REBOOT_TEST"
   echo "elf-loader-first: $ELF_LOADER_FIRST"
   echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"

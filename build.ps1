@@ -26,6 +26,13 @@ if ($GuardedStackFaultNegative -notin @('0', '1')) { throw 'LARATIVA_GUARDED_STA
 if ($GuardedStackFaultNegative -eq '1' -and $GuardedStackFaultTest -ne '1') { throw 'LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 requires LARATIVA_GUARDED_STACK_FAULT_TEST=1' }
 if ($GuardedStackFaultTest -eq '1') { $Common += '-DLARATIVA_GUARDED_STACK_FAULT_TEST=1' }
 if ($GuardedStackFaultNegative -eq '1') { $Common += '-DLARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1' }
+$IstFoundationTest = if ($env:LARATIVA_IST_FOUNDATION_TEST) { $env:LARATIVA_IST_FOUNDATION_TEST } else { '0' }
+if ($IstFoundationTest -notin @('0', '1')) { throw 'LARATIVA_IST_FOUNDATION_TEST must be 0 or 1' }
+$IstFoundationNegative = if ($env:LARATIVA_IST_FOUNDATION_NEGATIVE) { $env:LARATIVA_IST_FOUNDATION_NEGATIVE } else { '0' }
+if ($IstFoundationNegative -notin @('0', '1')) { throw 'LARATIVA_IST_FOUNDATION_NEGATIVE must be 0 or 1' }
+if ($IstFoundationNegative -eq '1' -and $IstFoundationTest -ne '1') { throw 'LARATIVA_IST_FOUNDATION_NEGATIVE=1 requires LARATIVA_IST_FOUNDATION_TEST=1' }
+if ($IstFoundationTest -eq '1') { $Common += '-DLARATIVA_IST_FOUNDATION_TEST=1' }
+if ($IstFoundationNegative -eq '1') { $Common += '-DLARATIVA_IST_FOUNDATION_NEGATIVE=1' }
 $ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
 if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
 if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
@@ -66,6 +73,7 @@ $Sources = @(
     'kernel\kernel.c',
     'kernel\arch\x86_64\gdt.c',
     'kernel\arch\x86_64\idt.c',
+    'kernel\arch\x86_64\ist.c',
     'kernel\arch\x86_64\interrupts.c',
     'kernel\arch\x86_64\apic.c',
     'kernel\arch\x86_64\ioapic.c',
@@ -135,6 +143,7 @@ $AssemblySources = @(
 )
 if ($MemoryBoundaryTest -eq '1') { $AssemblySources += 'kernel\process\memory_boundary_test.S' }
 if ($GuardedStackFaultTest -eq '1') { $AssemblySources += 'kernel\mm\guarded_stack_fault.S' }
+if ($IstFoundationTest -eq '1') { $AssemblySources += 'kernel\arch\x86_64\ist_probe.S' }
 foreach ($Source in $AssemblySources) {
     $Input = Join-Path $Root $Source
     $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
@@ -165,7 +174,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.8',
+    'project-version: 0.10.9',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -179,6 +188,8 @@ $ToolchainLines = @(
     "memory-boundary-test: $MemoryBoundaryTest",
     "guarded-stack-fault-test: $GuardedStackFaultTest",
     "guarded-stack-fault-negative: $GuardedStackFaultNegative",
+    "ist-foundation-test: $IstFoundationTest",
+    "ist-foundation-negative: $IstFoundationNegative",
     "larafs-elf-reboot-test: $LarafsElfRebootTest",
     "elf-loader-first: $ElfLoaderFirst",
     "process-reaper-elf-stress: $ProcessReaperElfStress",

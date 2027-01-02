@@ -265,7 +265,7 @@ jobs:
             "$EVIDENCE/BOOTX64-guarded-m3-negative.EFI" \
             "$OVMF_CODE" "$OVMF_VARS" \
             "$EVIDENCE/guarded-stack"
-          printf 'PASS\\n' > "$EVIDENCE/guarded-stack-verdict.txt"
+          printf 'PASS\n' > "$EVIDENCE/guarded-stack-verdict.txt"
       - name: Run IST three positive boots and expected-panic CR2-mismatch boot
         id: ist_guarded_runtime
         shell: bash
@@ -277,7 +277,7 @@ jobs:
             "$EVIDENCE/BOOTX64-guarded-ist-negative.EFI" \
             "$OVMF_CODE" "$OVMF_VARS" \
             "$EVIDENCE/ist-foundation"
-          printf 'PASS\\n' > "$EVIDENCE/ist-foundation-verdict.txt"
+          printf 'PASS\n' > "$EVIDENCE/ist-foundation-verdict.txt"
       - name: Finalize small checksummed evidence package
         if: always()
         shell: bash

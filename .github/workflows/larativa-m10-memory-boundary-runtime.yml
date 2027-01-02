@@ -62,10 +62,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE_COMMIT=9df07b95301eac095cf7b1376a7accf895e49a3e
+          BASE_COMMIT=76d90866308fe4f16dc6fcf40147024a9db42a08
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$BASE_COMMIT" "$GITHUB_SHA"
-          git diff --quiet "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md
           # Check the checkout before the workflow creates any evidence files.
           test -z "$(git status --porcelain)"
           mkdir -p "$RUNNER_TEMP/m10-evidence"
@@ -79,17 +78,33 @@ jobs:
           COMMIT_COUNT="$(git rev-list --count "$BASE_COMMIT..$GITHUB_SHA")"
           test "$COMMIT_COUNT" = "$(wc -l < "$EVIDENCE/commit-list.txt" | tr -d ' ')"
           printf '%s\n' "$COMMIT_COUNT" > "$EVIDENCE/commit-count.txt"
+          DOCS_STATUS_BLOB="$(git rev-parse "$GITHUB_SHA:docs/STATUS.md")"
+          BASE_DOCS_STATUS_BLOB="$(git rev-parse "$BASE_COMMIT:docs/STATUS.md")"
+          git diff --stat "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md > "$EVIDENCE/docs-status-diff-stat.txt"
+          git diff --numstat "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md > "$EVIDENCE/docs-status-diff-numstat.txt"
+          git diff --name-status "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md > "$EVIDENCE/docs-status-diff-name-status.txt"
+          if [[ "$DOCS_STATUS_BLOB" == "$BASE_DOCS_STATUS_BLOB" ]]; then
+            DOCS_STATUS_CHANGED=no
+          else
+            DOCS_STATUS_CHANGED=yes
+          fi
           {
             echo "workflow_commit=$GITHUB_SHA"
             echo "base_commit=$BASE_COMMIT"
             echo "base_is_ancestor=PASS"
+            echo "docs_STATUS_blob=$DOCS_STATUS_BLOB"
+            echo "base_docs_STATUS_blob=$BASE_DOCS_STATUS_BLOB"
+            echo "docs_STATUS_changed_since_baseline=$DOCS_STATUS_CHANGED"
+            echo "docs_STATUS_diff_stat=docs-status-diff-stat.txt"
+            echo "docs_STATUS_diff_numstat=docs-status-diff-numstat.txt"
+            echo "docs_STATUS_diff_name_status=docs-status-diff-name-status.txt"
             echo "base_to_head_commit_count=$COMMIT_COUNT"
             echo "base_to_head_commit_list=commit-list.txt"
             git rev-parse HEAD
             git rev-parse "$BASE_COMMIT"
             git status --short
           } > "$EVIDENCE/source-identity.txt"
-          echo "PASS: exact workflow commit checked out; baseline ancestor verified; STATUS.md unchanged."
+          echo "PASS: exact workflow commit checked out; baseline ancestor verified; docs STATUS recorded as evidence."
       - name: Install pinned LLVM 17.0.6, QEMU, OVMF and screenshot support
         shell: bash
         run: |

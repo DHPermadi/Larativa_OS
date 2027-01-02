@@ -212,22 +212,38 @@ jobs:
           cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-positive.map"
           cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-positive.txt"
           sha256sum "$EVIDENCE/BOOTX64-guarded-positive.EFI" > "$EVIDENCE/BOOTX64-guarded-positive.EFI.sha256"
-      - name: Build test-only guarded-stack negative EFI
-        id: guarded_negative_build
+      - name: Build M3 test-only expected-panic negative EFI
+        id: guarded_m3_negative_build
         shell: bash
         run: |
           set -euo pipefail
           EVIDENCE="$RUNNER_TEMP/m10-evidence"
-          LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_IST_FOUNDATION_TEST=1 LARATIVA_IST_FOUNDATION_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-negative-build.log"
+          LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_GUARDED_STACK_FAULT_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-m3-negative-build.log"
+          grep -Fq 'project-version: 0.10.9' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
+          grep -Fq 'guarded-stack-fault-negative: 1' build/TOOLCHAIN.txt
+          grep -Fq 'ist-foundation-test: 0' build/TOOLCHAIN.txt
+          grep -Fq 'ist-foundation-negative: 0' build/TOOLCHAIN.txt
+          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-guarded-m3-negative.EFI"
+          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-m3-negative.map"
+          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-m3-negative.txt"
+          sha256sum "$EVIDENCE/BOOTX64-guarded-m3-negative.EFI" > "$EVIDENCE/BOOTX64-guarded-m3-negative.EFI.sha256"
+      - name: Build IST test-only expected-panic CR2-mismatch EFI
+        id: guarded_ist_negative_build
+        shell: bash
+        run: |
+          set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
+          LARATIVA_GUARDED_STACK_FAULT_TEST=1 LARATIVA_IST_FOUNDATION_TEST=1 LARATIVA_IST_FOUNDATION_NEGATIVE=1 bash build.sh 2>&1 | tee "$EVIDENCE/guarded-stack-ist-negative-build.log"
           grep -Fq 'project-version: 0.10.9' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'guarded-stack-fault-negative: 0' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-test: 1' build/TOOLCHAIN.txt
           grep -Fq 'ist-foundation-negative: 1' build/TOOLCHAIN.txt
-          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-guarded-negative.EFI"
-          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-negative.map"
-          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-negative.txt"
-          sha256sum "$EVIDENCE/BOOTX64-guarded-negative.EFI" > "$EVIDENCE/BOOTX64-guarded-negative.EFI.sha256"
+          cp build/BOOTX64.EFI "$EVIDENCE/BOOTX64-guarded-ist-negative.EFI"
+          cp build/BOOTX64.map "$EVIDENCE/BOOTX64-guarded-ist-negative.map"
+          cp build/TOOLCHAIN.txt "$EVIDENCE/TOOLCHAIN-guarded-ist-negative.txt"
+          sha256sum "$EVIDENCE/BOOTX64-guarded-ist-negative.EFI" > "$EVIDENCE/BOOTX64-guarded-ist-negative.EFI.sha256"
       - name: Verify default EFI excludes test recovery and test EFI includes it
         shell: bash
         run: |
@@ -238,18 +254,30 @@ jobs:
             "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.EFI" \
             "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.map" \
             2>&1 | tee "$RUNNER_TEMP/m10-evidence/guarded-stack-build-isolation.log"
-      - name: Run three positive boots and one expected-panic negative boot
-        id: guarded_runtime
+      - name: Run M3 three positive boots and original expected-panic negative boot
+        id: m3_guarded_runtime
         shell: bash
         run: |
           set -euo pipefail
-          bash tools/run_ist_foundation_qemu.sh \
-            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-positive.EFI" \
-            "$RUNNER_TEMP/m10-evidence/BOOTX64-guarded-negative.EFI" \
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
+          bash tools/run_m3_guarded_stack_fault_qemu.sh \
+            "$EVIDENCE/BOOTX64-guarded-positive.EFI" \
+            "$EVIDENCE/BOOTX64-guarded-m3-negative.EFI" \
             "$OVMF_CODE" "$OVMF_VARS" \
-            "$RUNNER_TEMP/m10-evidence/ist-foundation"
-          printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/guarded-stack-verdict.txt"
-          printf 'PASS\n' > "$RUNNER_TEMP/m10-evidence/ist-foundation-verdict.txt"
+            "$EVIDENCE/guarded-stack"
+          printf 'PASS\\n' > "$EVIDENCE/guarded-stack-verdict.txt"
+      - name: Run IST three positive boots and expected-panic CR2-mismatch boot
+        id: ist_guarded_runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          EVIDENCE="$RUNNER_TEMP/m10-evidence"
+          bash tools/run_ist_foundation_qemu.sh \
+            "$EVIDENCE/BOOTX64-guarded-positive.EFI" \
+            "$EVIDENCE/BOOTX64-guarded-ist-negative.EFI" \
+            "$OVMF_CODE" "$OVMF_VARS" \
+            "$EVIDENCE/ist-foundation"
+          printf 'PASS\\n' > "$EVIDENCE/ist-foundation-verdict.txt"
       - name: Finalize small checksummed evidence package
         if: always()
         shell: bash

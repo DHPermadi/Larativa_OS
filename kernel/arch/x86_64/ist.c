@@ -104,6 +104,7 @@ bool larativa_ist_foundation_test(void) {
         larativa_gdt_ist_value(1) != g_double_fault_ist.stack_top ||
         larativa_gdt_ist_value(4) != g_page_fault_ist.stack_top ||
         larativa_idt_ist_index(8) != 1u || larativa_idt_ist_index(14) != 4u ||
+        larativa_idt_ist_index(13) != 0u ||
         larativa_phys_active_tag_count(LARATIVA_IST_DF_TAG) != 1u ||
         larativa_phys_active_tag_count(LARATIVA_IST_PF_TAG) != 1u ||
         larativa_gdt_ist_value(2) == 0 || larativa_gdt_ist_value(3) == 0) {

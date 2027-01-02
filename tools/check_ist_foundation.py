@@ -23,6 +23,8 @@ assert "g_tss.ist2" not in configure and "g_tss.ist3" not in configure
 assert "g_tss.rsp0" not in configure
 assert "set_gate(14, (uintptr_t)larativa_isr_stub_table[14], 4)" in idt
 assert "set_gate(8, (uintptr_t)larativa_isr_stub_table[8], 1)" in idt
+assert "set_gate((uint8_t)vector, (uintptr_t)larativa_isr_stub_table[vector], 0)" in idt
+assert "larativa_idt_ist_index(13) != 0u" in ist
 assert 'LARATIVA_IST_DF_TAG "ist-double-fault"' in ist
 assert 'LARATIVA_IST_PF_TAG "ist-page-fault"' in ist
 assert "LARATIVA_IST_STACK_PAGES 4u" in ist

@@ -191,7 +191,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     larativa_cli();
     larativa_serial_init();
     larativa_serial_write("\n==============================================\n");
-    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.11\n");
+    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.12\n");
     larativa_serial_write(" Independent x86-64 kernel bring-up\n");
     larativa_serial_write("==============================================\n");
 

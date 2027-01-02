@@ -189,6 +189,40 @@ uint64_t larativa_phys_alloc_pages(uint64_t page_count, uint64_t alignment_pages
     return 0;
 }
 
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+static bool room_reuse_a_tag(const char *tag) {
+    static const char expected[] = "room-reuse-A";
+    if (!tag) return false;
+    for (uint32_t i = 0; i < sizeof(expected); ++i)
+        if (tag[i] != expected[i]) return false;
+    return true;
+}
+
+bool larativa_phys_claim_scrubbed_test_page(uint64_t physical_base) {
+    if (!g_phys_initialized || physical_base == 0 ||
+        (physical_base & (LARATIVA_PAGE_SIZE - 1ULL)) != 0) return false;
+    uint64_t frame = physical_base >> LARATIVA_PAGE_SHIFT;
+    uint64_t managed_frames = g_stats.max_managed_address >> LARATIVA_PAGE_SHIFT;
+    if (frame < LARATIVA_FIRST_FRAME || frame >= managed_frames || !bit_is_set(frame))
+        return false;
+    for (uint32_t i = 0; i < LARATIVA_MEMORY_MAX_ALLOCS; ++i) {
+        larativa_allocation_record_t *record = &g_allocations[i];
+        if (!record->active || record->physical_base != physical_base ||
+            record->page_count != 1u || !record->tag) continue;
+        static const char pending[] = "room-reuse-scrubbed-pending";
+        bool matches = true;
+        for (uint32_t j = 0; j < sizeof(pending); ++j)
+            if (record->tag[j] != pending[j]) { matches = false; break; }
+        if (!matches) continue;
+        /* Keep the frame reserved between rooms so no unrelated allocator client
+           can take it after A teardown and before the exact B reuse assertion. */
+        record->tag = "room-reuse-B";
+        return true;
+    }
+    return false;
+}
+#endif
+
 bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     if (!g_phys_initialized || physical_base == 0 ||
         (physical_base & (LARATIVA_PAGE_SIZE - 1ULL)) != 0 || page_count == 0) return false;
@@ -205,6 +239,35 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
         for (uint64_t p = 0; p < page_count; ++p) {
             if (!bit_is_set(first_frame + p)) return false;
         }
+
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+        bool hold_for_room_reuse = room_reuse_a_tag(record->tag);
+        if (hold_for_room_reuse) {
+            larativa_serial_write("[ROOM-REUSE] SCRUB_BEGIN physical=");
+            larativa_serial_write_hex64(physical_base);
+            larativa_serial_write("\n");
+        }
+#endif
+        /* Scrub every byte while the allocation is still owned and unavailable.
+           The bitmap is not cleared until after this volatile write pass. */
+        volatile uint64_t *words = (volatile uint64_t *)(uintptr_t)physical_base;
+        uint64_t words_per_page = LARATIVA_PAGE_SIZE / sizeof(uint64_t);
+        for (uint64_t p = 0; p < page_count; ++p) {
+            volatile uint64_t *page_words = words + (p * words_per_page);
+            for (uint64_t w = 0; w < words_per_page; ++w) page_words[w] = 0;
+        }
+        __asm__ volatile("mfence" ::: "memory");
+#ifdef LARATIVA_ROOM_ISOLATION_TEST
+        if (hold_for_room_reuse) {
+            larativa_serial_write("[ROOM-REUSE] SCRUB_COMPLETE physical=");
+            larativa_serial_write_hex64(physical_base);
+            larativa_serial_write("\n");
+            /* Quarantine the scrubbed frame for the acceptance-only exact reuse.
+               It remains unavailable to every other allocator caller until B claims it. */
+            record->tag = "room-reuse-scrubbed-pending";
+            return true;
+        }
+#endif
         for (uint64_t p = 0; p < page_count; ++p) bit_clear(first_frame + p);
 
         uint64_t bytes = page_count * LARATIVA_PAGE_SIZE;
@@ -226,7 +289,6 @@ bool larativa_phys_free_pages(uint64_t physical_base, uint64_t page_count) {
     }
     return false;
 }
-
 #if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST) || defined(LARATIVA_ACTUAL_STACK_OVERFLOW_TEST)
 static bool allocation_tag_equal(const char *left, const char *right) {
     if (!left || !right) return false;

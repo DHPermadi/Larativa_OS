@@ -20,6 +20,9 @@ bool larativa_process_reap_task(uint32_t task_id, uint64_t address_space_root);
 void larativa_process_reap_orphaned(void);
 bool larativa_process_task_active(uint32_t task_id);
 #ifdef LARATIVA_ROOM_ISOLATION_TEST
+uint32_t larativa_process_spawn_room_reuse_scrub_image(
+    const uint8_t *image, uint64_t image_size, const char *name, bool reuse,
+    const uint64_t *reuse_frames, uint64_t *out_frames);
 bool larativa_process_task_get_root(uint32_t task_id, uint64_t *out_root);
 bool larativa_process_task_mapping_absent(uint32_t task_id, uint64_t address);
 #endif

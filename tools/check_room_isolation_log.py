@@ -10,7 +10,7 @@ def one_line(log,prefix,label):
 
 def task_id(log,marker):
     line=one_line(log,"[ROOM] "+marker+" task=",marker)
-    m=re.fullmatch(r"\[ROOM\] "+re.escape(marker)+r" task=(\d+)",line)
+    m=re.fullmatch(r"\[ROOM\] "+re.escape(marker)+r" task=(\d+)(?:\s+.*)?",line)
     if not m: raise ValueError("malformed task identity: "+marker)
     return m.group(1)
 

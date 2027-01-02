@@ -60,7 +60,7 @@ static void print_exception(const larativa_interrupt_frame_t *frame, uint64_t cr
         uint64_t fault_address = cr2_snapshot;
         larativa_serial_write("  CR2       = "); larativa_serial_write_hex64(fault_address); larativa_serial_write("\n");
         if (larativa_guarded_stack_is_guard_address(fault_address))
-            larativa_serial_write("  cause     = registered guarded-stack page fault; no exact current-task overflow match\n");
+            larativa_serial_write("  cause     = GUARDED STACK PAGE HIT (registered guarded-stack page; no exact current-task overflow match)\n");
         larativa_serial_write("  PF bits   = ");
         larativa_serial_write((frame->error_code & 1ULL) ? "protection violation " : "not-present ");
         larativa_serial_write((frame->error_code & 2ULL) ? "write " : "read ");

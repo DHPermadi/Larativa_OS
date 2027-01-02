@@ -143,8 +143,8 @@ def verify_room_reuse(log):
 
     positions = [log.find(a_spawn), log.find(exact_markers[0]), log.find(a_exit), log.find(a_root_marker)]
     for physical in expected_frames:
-        begin = "[ROOM-REUSE] SCRUB_BEGIN physical=0x%016x" % physical
-        done = "[ROOM-REUSE] SCRUB_COMPLETE physical=0x%016x" % physical
+        begin = "[ROOM-REUSE] SCRUB_BEGIN physical=0x%016X" % physical
+        done = "[ROOM-REUSE] SCRUB_COMPLETE physical=0x%016X" % physical
         positions.extend([log.find(begin), log.find(done)])
     positions.append(log.find(a_teardown))
     positions.extend(log.find("[ROOM-REUSE] B_FRAME index=" + str(i)) for i in range(FRAME_COUNT))
@@ -155,8 +155,8 @@ def verify_room_reuse(log):
         return False, "Room Reuse events are missing or out of order"
 
     for physical in expected_frames:
-        begin = "[ROOM-REUSE] SCRUB_BEGIN physical=0x%016x" % physical
-        done = "[ROOM-REUSE] SCRUB_COMPLETE physical=0x%016x" % physical
+        begin = "[ROOM-REUSE] SCRUB_BEGIN physical=0x%016X" % physical
+        done = "[ROOM-REUSE] SCRUB_COMPLETE physical=0x%016X" % physical
         if log.find(begin) >= log.find(done):
             return False, "frame scrub completion did not follow scrub begin"
     return True, "PASS: Room A filled all frames; kernel scrubbed before exact-frame Room B mapping; B read zeros and found no secret"

@@ -3,61 +3,87 @@
 from pathlib import Path
 import argparse, re, sys
 
-def get_id(log, marker):
-    m=re.search(r"\[ROOM\] "+re.escape(marker)+r" task=(\d+)",log)
-    if not m: raise ValueError("missing task identity: "+marker)
+def one_line(log,prefix,label):
+    rows=[line for line in log.splitlines() if line.startswith(prefix)]
+    if len(rows)!=1: raise ValueError("expected exactly one "+label)
+    return rows[0]
+
+def task_id(log,marker):
+    line=one_line(log,"[ROOM] "+marker+" task=",marker)
+    m=re.fullmatch(r"\[ROOM\] "+re.escape(marker)+r" task=(\d+)",line)
+    if not m: raise ValueError("malformed task identity: "+marker)
     return m.group(1)
 
-def ordered(log,tokens):
-    pos=-1
-    for token in tokens:
-        pos=log.find(token,pos+1)
-        if pos<0:return False
-    return True
+def expected(log,marker,symbol,access):
+    line=one_line(log,"[ROOM] "+marker+" ","expected address marker "+marker)
+    m=re.fullmatch(r"\[ROOM\] "+re.escape(marker)+r" symbol="+re.escape(symbol)+
+                   r" access="+re.escape(access)+r" address=(0x[0-9A-Fa-f]{16})",line)
+    if not m: raise ValueError("malformed or unbound expected address marker: "+marker)
+    value=int(m.group(1),16)
+    if value==0: raise ValueError("zero expected address: "+marker)
+    return value,m.group(1)
+
+def check_fault(log,task,expected_address,expected_code,label):
+    line=one_line(log,"[SECURITY] decision=DENY task="+task+" ",label+" fault record")
+    m=re.fullmatch(r"\[SECURITY\] decision=DENY task="+re.escape(task)+
+        r" violation=RING3_PAGE_FAULT address=(0x[0-9A-Fa-f]{16}) detail=(0x[0-9A-Fa-f]{16}) action=TERMINATE_TASK",line)
+    if not m: raise ValueError(label+": malformed fault record")
+    address=int(m.group(1),16); detail=int(m.group(2),16)
+    vector=(detail>>32)&0xffffffff; code=detail&0xffffffff
+    if address!=expected_address: raise ValueError(label+": fault address "+m.group(1)+" != expected 0x%016x"%expected_address)
+    if vector!=14 or code!=expected_code:
+        raise ValueError(label+": expected #PF vector=14 error_code=0x%x, got vector=%d error_code=0x%x"%(expected_code,vector,code))
+    return line
 
 def verify(log):
     try:
-        b=get_id(log,"B_SPAWNED"); ak=get_id(log,"A_KERNEL_READ_SPAWNED")
-        aw=get_id(log,"A_B_WRITE_SPAWNED"); c=get_id(log,"C_SPAWNED_AFTER_FAULTS")
+        b=task_id(log,"B_SPAWNED"); ak=task_id(log,"A_KERNEL_READ_SPAWNED")
+        aw=task_id(log,"A_B_WRITE_SPAWNED"); c=task_id(log,"C_SPAWNED_AFTER_FAULTS")
+        a1,a1s=expected(log,"EXPECTED_FAULT_A1","larativa_room_kernel_canary","read")
+        a2,a2s=expected(log,"EXPECTED_FAULT_A2","room_b_private_canary","write")
+        f1=check_fault(log,ak,a1,0x5,"A1 kernel-canary read")
+        f2=check_fault(log,aw,a2,0x7,"A2 victim-canary write")
     except ValueError as e:return False,str(e)
     if "[FAIL]" in log:return False,"failure marker present"
     tokens=[
       "[ROOM] PROBE_BEGIN","[ROOM] B_SPAWNED task="+b,
-      "[ROOM] A_KERNEL_READ_SPAWNED task="+ak,"[ROOM] A_B_WRITE_SPAWNED task="+aw,
-      "[USER] ROOM_B_ALIVE_BEFORE","[USER] ROOM_A_KERNEL_SELF_CANARY_OK",
-      "[SECURITY] decision=DENY task="+ak+" violation=RING3_PAGE_FAULT",
+      "[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address="+a1s,
+      "[ROOM] A_KERNEL_READ_SPAWNED task="+ak,
+      "[ROOM] EXPECTED_FAULT_A2 symbol=room_b_private_canary access=write address="+a2s,
+      "[ROOM] A_B_WRITE_SPAWNED task="+aw,
+      "[USER] ROOM_B_ALIVE_BEFORE","[USER] ROOM_A_KERNEL_SELF_CANARY_OK",f1,
       "[PROC] RING3_EXIT task="+ak+" name=room-a-kernel-read",
-      "[USER] ROOM_A_B_WRITE_SELF_CANARY_OK",
-      "[SECURITY] decision=DENY task="+aw+" violation=RING3_PAGE_FAULT",
+      "[USER] ROOM_A_B_WRITE_SELF_CANARY_OK",f2,
       "[PROC] RING3_EXIT task="+aw+" name=room-a-b-canary-write",
       "[ROOM] B_ALIVE_AFTER_FAULTS",
       "[ROOM] C_SPAWNED_AFTER_FAULTS task="+c+" root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1",
       "[USER] ROOM_C_COMPLETED","[USER] ROOM_B_CANARY_UNCHANGED","[ROOM] PROBE_COMPLETE"]
-    if not ordered(log,tokens):return False,"required markers missing or out of order"
+    pos=-1
+    for token in tokens:
+        pos=log.find(token,pos+1)
+        if pos<0:return False,"required markers missing or out of order"
     after=log.find("[ROOM] B_ALIVE_AFTER_FAULTS")
-    if re.search(r"\[PROC\] RING3_EXIT task="+re.escape(b)+r" ",log[:after]):
+    if any(line.startswith("[PROC] RING3_EXIT task="+b+" ") for line in log[:after].splitlines()):
         return False,"victim B exited before post-fault liveness check"
     for tid,name in ((b,"room-b-victim"),(c,"room-c-replacement")):
-        if not re.search(r"\[PROC\] RING3_EXIT task="+re.escape(tid)+r" name="+name,log):
+        if "[PROC] RING3_EXIT task="+tid+" name="+name not in log:
             return False,"missing clean process exit: "+name
-    for tid in (ak,aw):
-        if not re.search(r"\[SECURITY\] decision=DENY task="+re.escape(tid)+
-                         r" violation=RING3_PAGE_FAULT .*action=TERMINATE_TASK",log):
-            return False,"Ring-3 page fault was not terminated"
     if "[NOT VERIFIED] ROOM_MEMORY_SCRUBBING" not in log:return False,"scrubbing limitation missing"
-    return True,"PASS: two-room fault isolation, victim liveness, and fresh C address space"
+    return True,"PASS: exact A1/A2 addresses and #PF error codes; two-room isolation, victim liveness, fresh C address space"
 
 def fixture():
     return """[ROOM] PROBE_BEGIN
 [ROOM] B_SPAWNED task=10
+[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=0x000000007E14C0E8
 [ROOM] A_KERNEL_READ_SPAWNED task=11
+[ROOM] EXPECTED_FAULT_A2 symbol=room_b_private_canary access=write address=0x0000000040020000
 [ROOM] A_B_WRITE_SPAWNED task=12
 [USER] ROOM_B_ALIVE_BEFORE
 [USER] ROOM_A_KERNEL_SELF_CANARY_OK
-[SECURITY] decision=DENY task=11 violation=RING3_PAGE_FAULT address=0xffff8000 action=TERMINATE_TASK
+[SECURITY] decision=DENY task=11 violation=RING3_PAGE_FAULT address=0x000000007E14C0E8 detail=0x0000000E00000005 action=TERMINATE_TASK
 [PROC] RING3_EXIT task=11 name=room-a-kernel-read
 [USER] ROOM_A_B_WRITE_SELF_CANARY_OK
-[SECURITY] decision=DENY task=12 violation=RING3_PAGE_FAULT address=0x20000 action=TERMINATE_TASK
+[SECURITY] decision=DENY task=12 violation=RING3_PAGE_FAULT address=0x0000000040020000 detail=0x0000000E00000007 action=TERMINATE_TASK
 [PROC] RING3_EXIT task=12 name=room-a-b-canary-write
 [ROOM] B_ALIVE_AFTER_FAULTS
 [ROOM] C_SPAWNED_AFTER_FAULTS task=13 root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1
@@ -75,7 +101,13 @@ def self_test():
     mutations={
       "B dies":base.replace("[ROOM] B_ALIVE_AFTER_FAULTS","[PROC] RING3_EXIT task=10 name=room-b-victim\n[ROOM] B_ALIVE_AFTER_FAULTS"),
       "B canary changes":base.replace("[USER] ROOM_B_CANARY_UNCHANGED","[FAIL] ROOM_B_CANARY_CHANGED"),
-      "marker order wrong":base.replace("[USER] ROOM_A_KERNEL_SELF_CANARY_OK\n","").replace("[USER] ROOM_A_B_WRITE_SELF_CANARY_OK\n","[USER] ROOM_A_KERNEL_SELF_CANARY_OK\n[USER] ROOM_A_B_WRITE_SELF_CANARY_OK\n")
+      "marker order wrong":base.replace("[USER] ROOM_A_KERNEL_SELF_CANARY_OK\n","").replace("[USER] ROOM_A_B_WRITE_SELF_CANARY_OK\n","[USER] ROOM_A_KERNEL_SELF_CANARY_OK\n[USER] ROOM_A_B_WRITE_SELF_CANARY_OK\n"),
+      "A1 address mismatch":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005"),
+      "A1 expected marker missing":base.replace("[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=0x000000007E14C0E8\n",""),
+      "A1 error code wrong":base.replace("detail=0x0000000E00000005","detail=0x0000000E00000007"),
+      "A2 address mismatch":base.replace("address=0x0000000040020000 detail=0x0000000E00000007","address=0xffff8000 detail=0x0000000E00000007"),
+      "A2 error code wrong":base.replace("detail=0x0000000E00000007","detail=0x0000000E00000005"),
+      "unbound invalid address":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005")
     }
     for name,mutated in mutations.items():
         if verify(mutated)[0]:print("FAIL accepted mutation:",name);return False

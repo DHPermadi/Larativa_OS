@@ -65,10 +65,17 @@ bool larativa_room_isolation_tests_prepare(void){
                       UINT64_MAX-1u,ROOM_PRIVATE_PAGE_OFFSET,"room-b-victim");
     if(g_b==UINT32_MAX||!larativa_process_task_get_root(g_b,&g_b_root)){fail("VICTIM_B_SPAWN_OR_ROOT_FAILED");return false;}
     larativa_serial_write("[ROOM] B_SPAWNED task=");larativa_serial_write_u64(g_b);larativa_serial_write("\n");
+    larativa_serial_write("[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=");
+    larativa_serial_write_hex64((uint64_t)(uintptr_t)&larativa_room_kernel_canary);
+    larativa_serial_write("\n");
     g_a_kernel=spawn_fixture(larativa_room_a_kernel_start,larativa_room_a_kernel_end,larativa_room_a_kernel_patch,
         (uint64_t)(uintptr_t)&larativa_room_kernel_canary,ROOM_DEAD_A_PAGE_OFFSET,"room-a-kernel-read");
     if(g_a_kernel==UINT32_MAX){fail("KERNEL_READ_FAULTER_SPAWN_OR_ROOT_FAILED");return false;}
     larativa_serial_write("[ROOM] A_KERNEL_READ_SPAWNED task=");larativa_serial_write_u64(g_a_kernel);larativa_serial_write("\n");
+    uint64_t b_canary_address = larativa_vmm_user_region_base() + ROOM_PRIVATE_PAGE_OFFSET;
+    larativa_serial_write("[ROOM] EXPECTED_FAULT_A2 symbol=room_b_private_canary access=write address=");
+    larativa_serial_write_hex64(b_canary_address);
+    larativa_serial_write("\n");
     g_a_bwrite=spawn_fixture(larativa_room_a_bwrite_start,larativa_room_a_bwrite_end,larativa_room_a_bwrite_patch,
         UINT64_MAX-1u,0u,"room-a-b-canary-write");
     if(g_a_bwrite==UINT32_MAX){fail("B_WRITE_FAULTER_SPAWN_OR_ROOT_FAILED");return false;}

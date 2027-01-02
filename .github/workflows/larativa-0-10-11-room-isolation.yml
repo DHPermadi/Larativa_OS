@@ -18,6 +18,7 @@ on:
       - "build.ps1"
       - "tools/check_build_source_parity.py"
       - "tools/check_room_isolation_log.py"
+      - "tools/check_room_isolation_default_map.py"
       - "tools/run_room_isolation_qemu.sh"
   workflow_dispatch:
 permissions:
@@ -90,6 +91,21 @@ jobs:
           python3 tools/check_build_source_parity.py 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build-source-parity.log"
           python3 tools/check_room_isolation_log.py --self-test 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/negative-checker.log"
           printf 'PASS\n' > "$RUNNER_TEMP/room-isolation-evidence/negative-checker-verdict.txt"
+      - name: Build normal default EFI and prove room-test symbols absent
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf build
+          env -u LARATIVA_ROOM_ISOLATION_TEST bash build.sh 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/build-default.log"
+          grep -Fxq 'project-version: 0.10.11' build/TOOLCHAIN.txt
+          grep -Fxq 'memory-boundary-test: 0' build/TOOLCHAIN.txt
+          grep -Fxq 'room-isolation-test: 0' build/TOOLCHAIN.txt
+          python3 tools/check_room_isolation_default_map.py --self-test 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/default-map-self-test.log"
+          python3 tools/check_room_isolation_default_map.py build/BOOTX64.map 2>&1 | tee "$RUNNER_TEMP/room-isolation-evidence/default-map-check.log"
+          cp build/BOOTX64.EFI "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-default.EFI"
+          cp build/BOOTX64.map "$RUNNER_TEMP/room-isolation-evidence/BOOTX64-default.map"
+          cp build/TOOLCHAIN.txt "$RUNNER_TEMP/room-isolation-evidence/TOOLCHAIN-default.txt"
+          grep -E '^(project-version|memory-boundary-test|room-isolation-test): ' build/TOOLCHAIN.txt | tee "$RUNNER_TEMP/room-isolation-evidence/default-manifest.txt"
       - name: Build test-only Prototype 0.10.11 EFI from clean checkout
         shell: bash
         run: |
@@ -122,3 +138,8 @@ jobs:
             ${{ runner.temp }}/room-isolation-evidence/**
             build/TOOLCHAIN.txt
             build/BOOTX64.map
+            ${{ runner.temp }}/room-isolation-evidence/BOOTX64-default.map
+            ${{ runner.temp }}/room-isolation-evidence/TOOLCHAIN-default.txt
+            ${{ runner.temp }}/room-isolation-evidence/default-manifest.txt
+            ${{ runner.temp }}/room-isolation-evidence/default-map-check.log
+            ${{ runner.temp }}/room-isolation-evidence/default-map-self-test.log

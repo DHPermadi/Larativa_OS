@@ -105,6 +105,9 @@ clang -std=c11 -Wall -Wextra -Werror \
 clang -std=c11 -Wall -Wextra -Werror \
   "$ROOT/tests/test_ist_foundation_classifier.c" -o "$TMP/test_ist_foundation_classifier"
 "$TMP/test_ist_foundation_classifier"
+clang -std=c11 -Wall -Wextra -Werror \
+  "$ROOT/tests/test_actual_stack_overflow_classifier.c" -o "$TMP/test_actual_stack_overflow_classifier"
+"$TMP/test_actual_stack_overflow_classifier"
 
 python3 "$ROOT/tests/test_larafs_elf_disk_verifier.py"
 python3 "$ROOT/tools/check_larafs_elf_reboot_gate.py"

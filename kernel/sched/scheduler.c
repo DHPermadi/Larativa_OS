@@ -389,9 +389,12 @@ uint32_t larativa_scheduler_create_task(const char *name,
 
     larativa_task_record_t *task = &g_task_records[id];
     task->state = TASK_REAPING; /* Reserve slot while allocating the guarded stack. */
+    task->id = id;
+    copy_task_name(task->name, name);
     task->stack.active = false;
     task->stack.mapped = false;
-    if (!larativa_guarded_stack_create(stack_pages, &task->stack) ||
+    if (!larativa_guarded_stack_create_owned(stack_pages, "task-kernel-stack",
+            LARATIVA_STACK_KIND_TASK_KERNEL, id, task->name, false, &task->stack) ||
         !larativa_guarded_stack_verify(&task->stack)) {
         discard_reserved_task_slot(id, task);
         larativa_irq_restore(irq_flags);
@@ -412,7 +415,6 @@ uint32_t larativa_scheduler_create_task(const char *name,
     }
 
     task->id = id;
-    copy_task_name(task->name, name);
     task->entry = entry;
     task->argument = argument;
     task->address_space_root = g_kernel_address_space;
@@ -449,9 +451,12 @@ uint32_t larativa_scheduler_create_user_task(const char *name, uint64_t address_
     if (id == UINT32_MAX) { larativa_irq_restore(irq_flags); return UINT32_MAX; }
     larativa_task_record_t *task = &g_task_records[id];
     task->state = TASK_REAPING;
+    task->id = id;
+    copy_task_name(task->name, name);
     task->stack.active = false;
     task->stack.mapped = false;
-    if (!larativa_guarded_stack_create(8u, &task->stack) ||
+    if (!larativa_guarded_stack_create_owned(8u, "task-kernel-stack",
+            LARATIVA_STACK_KIND_TASK_KERNEL, id, task->name, false, &task->stack) ||
         !larativa_guarded_stack_verify(&task->stack)) {
         discard_reserved_task_slot(id, task);
         larativa_irq_restore(irq_flags);
@@ -486,6 +491,26 @@ uint32_t larativa_scheduler_create_user_task(const char *name, uint64_t address_
 }
 
 uint32_t larativa_scheduler_current_task_id(void) { return g_current_task; }
+
+bool larativa_scheduler_get_current_task_snapshot(larativa_scheduler_task_snapshot_t *out_snapshot) {
+    if (!out_snapshot || !g_scheduler_initialized || g_current_task >= g_task_count) return false;
+    const larativa_task_record_t *task = &g_task_records[g_current_task];
+    out_snapshot->task_id = task->id;
+    out_snapshot->running = task->state == TASK_RUNNING;
+    out_snapshot->user_mode = task->user_mode;
+    copy_task_name(out_snapshot->name, task->name);
+    out_snapshot->kernel_stack = task->stack;
+    return true;
+}
+
+bool larativa_scheduler_get_task_stack_snapshot(uint32_t task_id,
+                                                larativa_guarded_stack_t *out_stack) {
+    if (!out_stack || !g_scheduler_initialized || task_id >= g_task_count) return false;
+    const larativa_task_record_t *task = &g_task_records[task_id];
+    if (task->state == TASK_UNUSED || !task->stack.active) return false;
+    *out_stack = task->stack;
+    return true;
+}
 
 uint32_t larativa_scheduler_count_unreaped_boot_tasks_before(uint32_t exclusive_task_id) {
     if (!g_scheduler_initialized) return UINT32_MAX;

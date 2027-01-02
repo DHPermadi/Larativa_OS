@@ -35,6 +35,23 @@ if [[ "$IST_FOUNDATION_NEGATIVE" == "1" && "$IST_FOUNDATION_TEST" != "1" ]]; the
 fi
 if [[ "$IST_FOUNDATION_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_IST_FOUNDATION_TEST=1); fi
 if [[ "$IST_FOUNDATION_NEGATIVE" == "1" ]]; then COMMON+=(-DLARATIVA_IST_FOUNDATION_NEGATIVE=1); fi
+ACTUAL_STACK_OVERFLOW_TEST="${LARATIVA_ACTUAL_STACK_OVERFLOW_TEST:-0}"
+ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER="${LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER:-0}"
+ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD="${LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD:-0}"
+for setting in "$ACTUAL_STACK_OVERFLOW_TEST" "$ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER" "$ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD"; do
+  case "$setting" in 0|1) ;; *) echo 'Actual stack overflow test flags must be 0 or 1' >&2; exit 1 ;; esac
+done
+if [[ "$ACTUAL_STACK_OVERFLOW_TEST" != "1" && ( "$ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER" == "1" || "$ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD" == "1" ) ]]; then
+  echo 'Actual stack overflow negative variants require LARATIVA_ACTUAL_STACK_OVERFLOW_TEST=1' >&2
+  exit 1
+fi
+if [[ "$ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER" == "1" && "$ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD" == "1" ]]; then
+  echo 'Actual stack overflow negative variants are mutually exclusive' >&2
+  exit 1
+fi
+if [[ "$ACTUAL_STACK_OVERFLOW_TEST" == "1" ]]; then COMMON+=(-DLARATIVA_ACTUAL_STACK_OVERFLOW_TEST=1); fi
+if [[ "$ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER" == "1" ]]; then COMMON+=(-DLARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER=1); fi
+if [[ "$ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD" == "1" ]]; then COMMON+=(-DLARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD=1); fi
 PROCESS_REAPER_STRESS="${LARATIVA_ENABLE_PROCESS_REAPER_STRESS:-0}"
 case "$PROCESS_REAPER_STRESS" in 0|1) ;; *) echo 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' >&2; exit 1 ;; esac
 if [[ "$PROCESS_REAPER_STRESS" == "1" ]]; then
@@ -141,6 +158,9 @@ SOURCES=(
 if [[ "$MEMORY_BOUNDARY_TEST" == "1" ]]; then
   SOURCES+=("$ROOT/kernel/process/memory_boundary_tests.c")
 fi
+if [[ "$ACTUAL_STACK_OVERFLOW_TEST" == "1" ]]; then
+  SOURCES+=("$ROOT/kernel/mm/actual_stack_overflow_test.c")
+fi
 if [[ "$ELF_LOADER_SMOKE" == "1" ]]; then
   python3 "$ROOT/tools/generate_elf_smoke_image.py" \
     --binary-output "$BUILD/ELF_SMOKE_IMAGE.ELF" \
@@ -174,6 +194,9 @@ fi
 if [[ "$IST_FOUNDATION_TEST" == "1" ]]; then
   ASSEMBLY_SOURCES+=("$ROOT/kernel/arch/x86_64/ist_probe.S")
 fi
+if [[ "$ACTUAL_STACK_OVERFLOW_TEST" == "1" ]]; then
+  ASSEMBLY_SOURCES+=("$ROOT/kernel/mm/actual_stack_overflow_probe.S")
+fi
 for source in "${ASSEMBLY_SOURCES[@]}"; do
   relative="${source#"$ROOT"/}"
   object_name="${relative//\//_}"
@@ -203,7 +226,7 @@ elif command -v shasum >/dev/null; then
 fi
 
 {
-  echo "project-version: 0.10.9"
+  echo "project-version: 0.10.10"
   echo "clang: $(clang --version | head -n 1)"
   echo "lld-link: $(lld-link --version | head -n 1)"
   echo "target: x86_64-pc-win32-coff"
@@ -219,6 +242,9 @@ fi
   echo "guarded-stack-fault-negative: $GUARDED_STACK_FAULT_NEGATIVE"
   echo "ist-foundation-test: $IST_FOUNDATION_TEST"
   echo "ist-foundation-negative: $IST_FOUNDATION_NEGATIVE"
+  echo "actual-stack-overflow-test: $ACTUAL_STACK_OVERFLOW_TEST"
+  echo "actual-stack-overflow-negative-other-owner: $ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER"
+  echo "actual-stack-overflow-negative-high-guard: $ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD"
   echo "larafs-elf-reboot-test: $LARAFS_ELF_REBOOT_TEST"
   echo "elf-loader-first: $ELF_LOADER_FIRST"
   echo "process-reaper-elf-stress: $PROCESS_REAPER_ELF_STRESS"

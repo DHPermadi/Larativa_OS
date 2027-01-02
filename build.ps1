@@ -33,6 +33,15 @@ if ($IstFoundationNegative -notin @('0', '1')) { throw 'LARATIVA_IST_FOUNDATION_
 if ($IstFoundationNegative -eq '1' -and $IstFoundationTest -ne '1') { throw 'LARATIVA_IST_FOUNDATION_NEGATIVE=1 requires LARATIVA_IST_FOUNDATION_TEST=1' }
 if ($IstFoundationTest -eq '1') { $Common += '-DLARATIVA_IST_FOUNDATION_TEST=1' }
 if ($IstFoundationNegative -eq '1') { $Common += '-DLARATIVA_IST_FOUNDATION_NEGATIVE=1' }
+$ActualStackOverflowTest = if ($env:LARATIVA_ACTUAL_STACK_OVERFLOW_TEST) { $env:LARATIVA_ACTUAL_STACK_OVERFLOW_TEST } else { '0' }
+$ActualStackOverflowNegativeOtherOwner = if ($env:LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER) { $env:LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER } else { '0' }
+$ActualStackOverflowNegativeHighGuard = if ($env:LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD) { $env:LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD } else { '0' }
+if ($ActualStackOverflowTest -notin @('0', '1') -or $ActualStackOverflowNegativeOtherOwner -notin @('0', '1') -or $ActualStackOverflowNegativeHighGuard -notin @('0', '1')) { throw 'Actual stack overflow test flags must be 0 or 1' }
+if ($ActualStackOverflowTest -ne '1' -and ($ActualStackOverflowNegativeOtherOwner -eq '1' -or $ActualStackOverflowNegativeHighGuard -eq '1')) { throw 'Actual stack overflow negative variants require LARATIVA_ACTUAL_STACK_OVERFLOW_TEST=1' }
+if ($ActualStackOverflowNegativeOtherOwner -eq '1' -and $ActualStackOverflowNegativeHighGuard -eq '1') { throw 'Actual stack overflow negative variants are mutually exclusive' }
+if ($ActualStackOverflowTest -eq '1') { $Common += '-DLARATIVA_ACTUAL_STACK_OVERFLOW_TEST=1' }
+if ($ActualStackOverflowNegativeOtherOwner -eq '1') { $Common += '-DLARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER=1' }
+if ($ActualStackOverflowNegativeHighGuard -eq '1') { $Common += '-DLARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_HIGH_GUARD=1' }
 $ProcessReaperStress = if ($env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS) { $env:LARATIVA_ENABLE_PROCESS_REAPER_STRESS } else { '0' }
 if ($ProcessReaperStress -notin @('0', '1')) { throw 'LARATIVA_ENABLE_PROCESS_REAPER_STRESS must be 0 or 1' }
 if ($ProcessReaperStress -eq '1') { $Common += '-DLARATIVA_ENABLE_PROCESS_REAPER_STRESS=1' }
@@ -115,6 +124,7 @@ $Sources = @(
     'kernel\mm\protect_image.c'
 )
 if ($MemoryBoundaryTest -eq '1') { $Sources += 'kernel\process\memory_boundary_tests.c' }
+if ($ActualStackOverflowTest -eq '1') { $Sources += 'kernel\mm\actual_stack_overflow_test.c' }
 if ($ElfLoaderSmoke -eq '1') {
     & python (Join-Path $Root 'tools\generate_elf_smoke_image.py') `
         --binary-output (Join-Path $Build 'ELF_SMOKE_IMAGE.ELF') `
@@ -144,6 +154,7 @@ $AssemblySources = @(
 if ($MemoryBoundaryTest -eq '1') { $AssemblySources += 'kernel\process\memory_boundary_test.S' }
 if ($GuardedStackFaultTest -eq '1') { $AssemblySources += 'kernel\mm\guarded_stack_fault.S' }
 if ($IstFoundationTest -eq '1') { $AssemblySources += 'kernel\arch\x86_64\ist_probe.S' }
+if ($ActualStackOverflowTest -eq '1') { $AssemblySources += 'kernel\mm\actual_stack_overflow_probe.S' }
 foreach ($Source in $AssemblySources) {
     $Input = Join-Path $Root $Source
     $ObjectName = (($Source -replace '[\\/]', '_') -replace '\.S$', '.obj')
@@ -174,7 +185,7 @@ if ($LASTEXITCODE -ne 0) { throw 'lld-link failed' }
 Write-Host "Built: $Efi" -ForegroundColor Green
 Write-Host "Built M9-M14 foundations; ring-3 demo variant=$UserDemoVariant (1=yield, 2=loop, 3=zero-rsp). Runtime validation remains a separate gate." -ForegroundColor Green
 $ToolchainLines = @(
-    'project-version: 0.10.9',
+    'project-version: 0.10.10',
     "clang: $((& $Clang --version | Select-Object -First 1))",
     "lld-link: $((& $Linker --version | Select-Object -First 1))",
     'target: x86_64-pc-win32-coff',
@@ -190,6 +201,9 @@ $ToolchainLines = @(
     "guarded-stack-fault-negative: $GuardedStackFaultNegative",
     "ist-foundation-test: $IstFoundationTest",
     "ist-foundation-negative: $IstFoundationNegative",
+    "actual-stack-overflow-test: $ActualStackOverflowTest",
+    "actual-stack-overflow-negative-other-owner: $ActualStackOverflowNegativeOtherOwner",
+    "actual-stack-overflow-negative-high-guard: $ActualStackOverflowNegativeHighGuard",
     "larafs-elf-reboot-test: $LarafsElfRebootTest",
     "elf-loader-first: $ElfLoaderFirst",
     "process-reaper-elf-stress: $ProcessReaperElfStress",

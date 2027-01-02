@@ -58,8 +58,14 @@ print("PASS: optional ELF runtime fixture is gated consistently in Linux and Win
 assert 'echo "elf-loader-smoke: $ELF_LOADER_SMOKE"' in sh and '"elf-loader-smoke: $ElfLoaderSmoke"' in ps, "both toolchains must record ELF smoke build mode"
 print("PASS: Linux and Windows toolchain manifests record ELF-loader smoke mode")
 
-assert 'project-version: 0.10.9' in sh and "'project-version: 0.10.9'" in ps, "both build manifests must identify prototype 0.10.9"
-print("PASS: Linux and Windows toolchain manifests identify project version 0.10.9")
+assert 'project-version: 0.10.10' in sh and "'project-version: 0.10.10'" in ps, "both build manifests must identify prototype 0.10.10"
+print("PASS: Linux and Windows toolchain manifests identify project version 0.10.10")
+
+assert "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in sh and "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in ps
+assert "actual_stack_overflow_test.c" in sh and "actual_stack_overflow_test.c" in ps
+assert "actual_stack_overflow_probe.S" in sh and "actual_stack_overflow_probe.S" in ps
+assert "actual-stack-overflow-test:" in sh and "actual-stack-overflow-test:" in ps
+print("PASS: Linux and Windows expose matching test-only actual stack-overflow source/assembly and manifest flags")
 
 assert 'LARATIVA_ELF_LOADER_FIRST' in sh and 'LARATIVA_ELF_LOADER_FIRST' in ps, "both builds must expose first-user-process ELF mode"
 assert 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in sh and 'LARATIVA_PROCESS_REAPER_ELF_STRESS' in ps, "both builds must expose ELF process reaper stress mode"

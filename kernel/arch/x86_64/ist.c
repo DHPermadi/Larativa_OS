@@ -15,12 +15,21 @@ bool larativa_ist_foundation_ready(void) {
     return g_ist_ready;
 }
 
+bool larativa_ist_page_fault_stack_bounds(uint64_t *out_base, uint64_t *out_top) {
+    if (!out_base || !out_top || !g_ist_ready ||
+        !g_page_fault_ist.active || !g_page_fault_ist.mapped) return false;
+    *out_base = g_page_fault_ist.stack_base;
+    *out_top = g_page_fault_ist.stack_top;
+    return *out_top > *out_base;
+}
+
 bool larativa_ist_foundation_init(void) {
     if (g_ist_ready) return true;
     larativa_cli();
 
-    if (!larativa_guarded_stack_create_tagged(LARATIVA_IST_STACK_PAGES,
-            LARATIVA_IST_DF_TAG, true, &g_double_fault_ist)) {
+    if (!larativa_guarded_stack_create_owned(LARATIVA_IST_STACK_PAGES,
+            LARATIVA_IST_DF_TAG, LARATIVA_STACK_KIND_IST_DOUBLE_FAULT,
+            LARATIVA_STACK_OWNER_ID_NONE, NULL, true, &g_double_fault_ist)) {
         larativa_serial_write("[FATAL] IST foundation: guarded Double Fault allocation failed.\n");
         return false;
     }
@@ -31,8 +40,9 @@ bool larativa_ist_foundation_init(void) {
         return false;
     }
 
-    if (!larativa_guarded_stack_create_tagged(LARATIVA_IST_STACK_PAGES,
-            LARATIVA_IST_PF_TAG, true, &g_page_fault_ist)) {
+    if (!larativa_guarded_stack_create_owned(LARATIVA_IST_STACK_PAGES,
+            LARATIVA_IST_PF_TAG, LARATIVA_STACK_KIND_IST_PAGE_FAULT,
+            LARATIVA_STACK_OWNER_ID_NONE, NULL, true, &g_page_fault_ist)) {
         larativa_serial_write("[FATAL] IST foundation: guarded Page Fault allocation failed.\n");
         return false;
     }
@@ -77,11 +87,11 @@ static uint32_t g_pf_recovery_count;
 static uint32_t g_pf_unexpected_count;
 
 bool larativa_ist_foundation_try_recover(const larativa_interrupt_frame_t *frame,
-                                          uint64_t handler_rsp,
+                                          uint64_t handler_rsp, uint64_t cr2_snapshot,
                                           uint64_t *out_recovery_rip) {
     if (!frame || !out_recovery_rip || !g_ist_ready) return false;
     larativa_ist_pf_frame_t sample = {
-        frame->vector, frame->cs, larativa_read_cr2(), frame->error_code,
+        frame->vector, frame->cs, cr2_snapshot, frame->error_code,
         frame->rip, handler_rsp, frame->rsp
     };
     if (!larativa_ist_pf_classify(&g_pf_expectation, &sample)) {

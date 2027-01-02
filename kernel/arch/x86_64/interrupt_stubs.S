@@ -23,6 +23,7 @@ larativa_isr_common:
     movq %rbx, %rcx
     andq $-16, %rsp
     subq $32, %rsp
+    leaq -8(%rsp), %rdx
     callq larativa_interrupt_dispatch
     /* The dispatcher may return another task's saved interrupt frame. */
     movq %rax, %rsp

@@ -6,6 +6,7 @@
 #include "../../gui/input.h"
 #include "ioapic.h"
 #include "../../syscall/syscall.h"
+#include "ist.h"
 
 #define PIC1_COMMAND 0x20u
 #define PIC1_DATA    0x21u
@@ -75,7 +76,11 @@ static void print_exception(const larativa_interrupt_frame_t *frame) {
     larativa_serial_write("System halted to preserve diagnostic state.\n");
 }
 
-larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(larativa_interrupt_frame_t *frame) {
+larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(
+    larativa_interrupt_frame_t *frame, uint64_t handler_rsp) {
+#ifndef LARATIVA_IST_FOUNDATION_TEST
+    (void)handler_rsp;
+#endif
     if (!frame) fatal_halt();
 
     /* INT3 is an intentional, recoverable breakpoint used during bring-up. */
@@ -108,6 +113,17 @@ larativa_interrupt_frame_t *LARATIVA_MS_ABI larativa_interrupt_dispatch(larativa
         larativa_lapic_eoi();
         return frame;
     }
+
+#ifdef LARATIVA_IST_FOUNDATION_TEST
+    /* The test classifier requires handler RSP inside IST4 and saved RSP outside it. */
+    if (frame->vector == 14u && (frame->cs & 3u) == 0u) {
+        uint64_t recovery_rip = 0;
+        if (larativa_ist_foundation_try_recover(frame, handler_rsp, &recovery_rip)) {
+            frame->rip = recovery_rip;
+            return frame;
+        }
+    }
+#endif
 
 #ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
     /* Recover only the exact one-shot supervisor Page Fault from the active test probe. */

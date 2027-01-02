@@ -41,8 +41,10 @@ static bool find_stack_slot(uint64_t slot_bytes, uint64_t *out_low_guard) {
     return false;
 }
 
-bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack) {
-    if (!out_stack || page_count == 0 || page_count > 65536ULL) return false;
+bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *allocation_tag,
+                                           bool persistent, larativa_guarded_stack_t *out_stack) {
+    if (!out_stack || !allocation_tag || allocation_tag[0] == '\0' ||
+        page_count == 0 || page_count > 65536ULL) return false;
     out_stack->active = false;
 
     if (page_count > (UINT64_MAX / LARATIVA_PAGE_SIZE) - 2ULL) return false;
@@ -51,7 +53,7 @@ bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t
     uint64_t low_guard = 0;
     if (!find_stack_slot(slot_bytes, &low_guard)) return false;
 
-    uint64_t physical = larativa_phys_alloc_pages(page_count, 1, "guarded-stack", false);
+    uint64_t physical = larativa_phys_alloc_pages(page_count, 1, allocation_tag, persistent);
     if (!physical) return false;
 
     uint64_t stack_base = low_guard + LARATIVA_PAGE_SIZE;
@@ -80,6 +82,10 @@ bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t
     return true;
 }
 
+bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack) {
+    return larativa_guarded_stack_create_tagged(page_count, "guarded-stack", false, out_stack);
+}
+
 bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack) {
     if (!stack || !stack->active) return false;
     if (stack->mapped) {
@@ -106,13 +112,28 @@ bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack) {
     return true;
 }
 
+static bool guard_record_matches(const larativa_guarded_stack_t *stack) {
+    for (uint32_t i = 0; i < LARATIVA_MAX_GUARDED_STACKS; ++i)
+        if (g_guard_records[i].active && g_guard_records[i].low == stack->guard_low &&
+            g_guard_records[i].high == stack->guard_high) return true;
+    return false;
+}
+
 bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack) {
-    if (!stack || !stack->active || stack->stack_top <= stack->stack_base) return false;
+    if (!stack || !stack->active || !stack->mapped || !stack->page_count ||
+        stack->stack_top <= stack->stack_base ||
+        stack->stack_top - stack->stack_base != stack->page_count * LARATIVA_PAGE_SIZE ||
+        stack->stack_base != stack->guard_low + LARATIVA_PAGE_SIZE ||
+        stack->guard_high != stack->stack_top || !guard_record_matches(stack)) return false;
     uint64_t ignored = 0;
     if (larativa_vmm_translate(stack->guard_low, &ignored, NULL)) return false;
     if (larativa_vmm_translate(stack->guard_high, &ignored, NULL)) return false;
-    if (!larativa_vmm_translate(stack->stack_base, &ignored, NULL)) return false;
-    if (!larativa_vmm_translate(stack->stack_top - LARATIVA_PAGE_SIZE, &ignored, NULL)) return false;
+    for (uint64_t page = 0; page < stack->page_count; ++page) {
+        uint64_t translated = 0;
+        if (!larativa_vmm_translate(stack->stack_base + page * LARATIVA_PAGE_SIZE,
+                                   &translated, NULL) ||
+            translated != stack->physical_base + page * LARATIVA_PAGE_SIZE) return false;
+    }
     return true;
 }
 

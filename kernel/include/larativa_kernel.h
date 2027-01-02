@@ -83,14 +83,19 @@ void larativa_kernel_main(void *memory_map,
 
 void larativa_gdt_init(void);
 void larativa_gdt_set_rsp0(uint64_t stack_top);
+bool larativa_gdt_configure_exception_ists(uint64_t double_fault_top, uint64_t page_fault_top);
+uint64_t larativa_gdt_ist_value(uint32_t index);
 void larativa_idt_init(void);
+bool larativa_idt_enable_exception_ists(void);
+uint8_t larativa_idt_ist_index(uint8_t vector);
 void larativa_pic_init_masked(void);
 void larativa_serial_init(void);
 void larativa_serial_write(const char *text);
 void larativa_serial_write_hex64(uint64_t value);
 void larativa_serial_write_u64(uint64_t value);
 
-larativa_interrupt_frame_t *larativa_interrupt_dispatch(larativa_interrupt_frame_t *frame) LARATIVA_MS_ABI;
+larativa_interrupt_frame_t *larativa_interrupt_dispatch(larativa_interrupt_frame_t *frame,
+                                                         uint64_t handler_rsp) LARATIVA_MS_ABI;
 
 LARATIVA_NORETURN void larativa_cpu_halt(void);
 

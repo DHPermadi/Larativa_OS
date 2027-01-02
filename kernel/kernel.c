@@ -1,5 +1,6 @@
 #include "include/larativa_kernel.h"
 #include "arch/x86_64/cpu.h"
+#include "arch/x86_64/ist.h"
 #include "mm/memory.h"
 #include "arch/x86_64/apic.h"
 #include "sched/scheduler.h"
@@ -184,7 +185,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
     larativa_cli();
     larativa_serial_init();
     larativa_serial_write("\n==============================================\n");
-    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.8\n");
+    larativa_serial_write(" LARATIVA OS | PROTOTYPE 0.10.9\n");
     larativa_serial_write(" Independent x86-64 kernel bring-up\n");
     larativa_serial_write("==============================================\n");
 
@@ -222,6 +223,12 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
         larativa_cpu_halt();
     }
 
+    larativa_serial_write("[CORE] Allocating guarded DF IST1 and PF IST4 stacks...\n");
+    if (!larativa_ist_foundation_init()) {
+        larativa_serial_write("[FATAL] Guarded exception IST setup failed closed; scheduler will not start.\n");
+        larativa_cpu_halt();
+    }
+
     larativa_serial_write("[CORE] Protecting loaded kernel image sections...\n");
     if (!larativa_memory_protect_kernel_image(image_base, image_size)) {
         larativa_serial_write("[FATAL] Kernel image page protection failed; refusing to continue.\n");
@@ -240,6 +247,12 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
         larativa_cpu_halt();
     }
     larativa_serial_write("[PASS] Memory subsystem self-tests completed.\n");
+#ifdef LARATIVA_IST_FOUNDATION_TEST
+    if (!larativa_ist_foundation_test()) {
+        larativa_serial_write("[FATAL] IST foundation acceptance probe failed closed.\n");
+        larativa_cpu_halt();
+    }
+#endif
     larativa_memory_diagnostics_dump();
 
     larativa_serial_write("\n[READY] M2 Kernel Core + M3 Memory Management active.\n");

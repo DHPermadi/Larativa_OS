@@ -107,12 +107,16 @@ bool larativa_vmm_nx_available(void);
 bool larativa_memory_protect_kernel_image(void *image_base, uint64_t image_size);
 
 bool larativa_guarded_stack_create(uint64_t page_count, larativa_guarded_stack_t *out_stack);
+bool larativa_guarded_stack_create_tagged(uint64_t page_count, const char *allocation_tag,
+                                          bool persistent, larativa_guarded_stack_t *out_stack);
 bool larativa_guarded_stack_destroy(larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_verify(const larativa_guarded_stack_t *stack);
 bool larativa_guarded_stack_is_guard_address(uint64_t fault_address);
 
-#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
+#if defined(LARATIVA_GUARDED_STACK_FAULT_TEST) || defined(LARATIVA_IST_FOUNDATION_TEST)
 uint64_t larativa_phys_active_tag_count(const char *tag);
+#endif
+#ifdef LARATIVA_GUARDED_STACK_FAULT_TEST
 bool larativa_guarded_stack_fault_try_recover(uint64_t vector, uint64_t cs,
     uint64_t cr2, uint64_t error_code, uint64_t rip, uint64_t *out_recovery_rip);
 #endif

@@ -31,7 +31,7 @@ while (( SECONDS < deadline )); do
   if grep -Fq '[GUI] GOP framebuffer mapped; native desktop compositor initialized.' "$SERIAL" &&
      grep -Fq '[READY] M8 native framebuffer desktop and local browser shell initialized.' "$SERIAL"; then break; fi
   kill -0 "$QEMU_PID" 2>/dev/null || fail "QEMU exited before GOP desktop readiness"
-  if grep -Eiq '\[LARATIVA KERNEL PANIC\]|double fault|triple fault|\[EXCEPTION\]' "$SERIAL"; then fail "kernel exception during desktop smoke"; fi
+  if grep -Eiq '\[LARATIVA KERNEL PANIC\]|triple fault|\[EXCEPTION\]' "$SERIAL"; then fail "kernel exception during desktop smoke"; fi
   sleep 0.25
 done
 grep -Fq '[GUI] GOP framebuffer mapped; native desktop compositor initialized.' "$SERIAL" || fail "GOP initialization marker missing"

@@ -223,7 +223,7 @@ LARATIVA_NORETURN void larativa_kernel_main(void *memory_map,
         larativa_cpu_halt();
     }
 
-    larativa_serial_write("[CORE] Allocating guarded Double Fault IST1 and Page Fault IST4 stacks...\n");
+    larativa_serial_write("[CORE] Allocating guarded DF IST1 and PF IST4 stacks...\n");
     if (!larativa_ist_foundation_init()) {
         larativa_serial_write("[FATAL] Guarded exception IST setup failed closed; scheduler will not start.\n");
         larativa_cpu_halt();

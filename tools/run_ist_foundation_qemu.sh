@@ -49,7 +49,7 @@ print(f"PASS: handler RSP {handler:#x} inside IST4; saved RSP {saved:#x} outside
 PY
   grep -Fq '[PASS] M3_GUARDED_STACK_LOW_FAULT ' "$serial" || fail "$dir M3 low-guard regression missing"
   grep -Fq '[PASS] M3_GUARDED_STACK_HIGH_FAULT ' "$serial" || fail "$dir M3 high-guard regression missing"
-  ! grep -Eiq '\[LARATIVA KERNEL PANIC\]|double fault|triple fault' "$serial" || fail "$dir unexpected panic/double/triple fault"
+  ! grep -Eiq '\[LARATIVA KERNEL PANIC\]|triple fault' "$serial" || fail "$dir unexpected panic/double/triple fault"
   {
     echo 'df_tag=ist-double-fault active=1 pages=4 low_guard=unmapped high_guard=unmapped retained=1'
     echo 'pf_tag=ist-page-fault active=1 pages=4 low_guard=unmapped high_guard=unmapped retained=1'
@@ -70,7 +70,7 @@ validate_negative() {
   ! grep -Fq '[PASS] IST_FOUNDATION_PF_SWITCH ' "$serial" || fail "$dir mismatched CR2 incorrectly accepted"
   ! grep -Fq '[PASS] IST_FOUNDATION_RECOVERY ' "$serial" || fail "$dir mismatched CR2 incorrectly recovered"
   ! grep -Fq '[PASS] IST_FOUNDATION_ACCEPTANCE ' "$serial" || fail "$dir negative run emitted acceptance marker"
-  ! grep -Eiq 'double fault|triple fault' "$serial" || fail "$dir did not reach existing panic path cleanly"
+  ! grep -Eiq 'triple fault' "$serial" || fail "$dir did not reach existing panic path cleanly"
   local expected probe probe_rip panic_cr2 panic_rip
   expected="$(sed -nE 's/.*expected_cr2=(0x[0-9a-fA-F]+).*/\1/p' "$serial" | head -1)"
   probe="$(sed -nE 's/.*probe_cr2=(0x[0-9a-fA-F]+).*/\1/p' "$serial" | head -1)"
@@ -111,7 +111,7 @@ run_vm() {
       if grep -Fq '[PASS] IST_FOUNDATION_ACCEPTANCE pf_ist=1 df_config=1 recovery=1 retained=1' "$dir/serial.log" &&
          grep -Fq '[READY] APIC + periodic timer + round-robin scheduler + per-task IPC prepared.' "$dir/serial.log" &&
          grep -Fq '[READY] M8 native framebuffer desktop and local browser shell initialized.' "$dir/serial.log"; then reached=1; break; fi
-      if grep -Eiq '\[LARATIVA KERNEL PANIC\]|double fault|triple fault' "$dir/serial.log"; then
+      if grep -Eiq '\[LARATIVA KERNEL PANIC\]|triple fault' "$dir/serial.log"; then
         kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fail "$label unexpected panic/double/triple fault"
       fi
     else

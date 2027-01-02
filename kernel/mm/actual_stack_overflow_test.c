@@ -44,10 +44,10 @@ bool larativa_actual_stack_overflow_test_get_accounting(
 }
 
 bool larativa_actual_stack_overflow_test_prepare(void) {
-    larativa_memory_stats_t before = {0}, after = {0};
-    larativa_guarded_stack_t probe_stack = {0};
+    larativa_memory_stats_t before, after;
+    larativa_guarded_stack_t probe_stack;
 #ifdef LARATIVA_ACTUAL_STACK_OVERFLOW_NEGATIVE_OTHER_OWNER
-    larativa_guarded_stack_t decoy_stack = {0};
+    larativa_guarded_stack_t decoy_stack;
     uint32_t decoy_task_id = UINT32_MAX;
 #endif
 

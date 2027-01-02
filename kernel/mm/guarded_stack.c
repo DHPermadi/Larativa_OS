@@ -93,7 +93,7 @@ bool larativa_guarded_stack_create_owned(uint64_t page_count, const char *alloca
         return false;
     }
 
-    larativa_guarded_stack_info_t info = {0};
+    larativa_guarded_stack_info_t info;
     info.guard_low = low_guard;
     info.stack_base = stack_base;
     info.stack_top = stack_top;
@@ -101,6 +101,8 @@ bool larativa_guarded_stack_create_owned(uint64_t page_count, const char *alloca
     info.physical_base = physical;
     info.page_count = page_count;
     info.kind = kind;
+    info.low_guard_hit = false;
+    info.high_guard_hit = false;
     info.owner_task_id = owner_task_id;
     if (!copy_identifier(info.allocation_tag, sizeof(info.allocation_tag), allocation_tag, false) ||
         !copy_identifier(info.owner_name, sizeof(info.owner_name), owner_name, true) ||

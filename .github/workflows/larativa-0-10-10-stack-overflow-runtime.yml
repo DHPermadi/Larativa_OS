@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE_COMMIT=b57b0040c6eb2408d485098f426c6e41d76459b3
+          BASE_COMMIT=76d90866308fe4f16dc6fcf40147024a9db42a08
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$BASE_COMMIT" "$GITHUB_SHA"
           git diff --quiet "$BASE_COMMIT" "$GITHUB_SHA" -- docs/STATUS.md

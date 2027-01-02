@@ -27,9 +27,12 @@ printf 'relocation test evidence\n' > "$EXPORT_DIR/evidence/RELOCATION_SENTINEL.
 
 # Run the actual packager from the moved checkout. This rebuilds all EFI candidates,
 # exports its Git bundle/source ZIP, writes manifests and creates the review ZIP.
-if ! bash "$RELOCATED_PROJECT/tools/package_release_0_10_6.sh" "$EXPORT_DIR" \
-  > "$RELOCATED_PARENT/PACKAGER_RELOCATION_RUN.log" 2>&1; then
-  status=$?
+set +e
+bash "$RELOCATED_PROJECT/tools/package_release_0_10_6.sh" "$EXPORT_DIR" \
+  > "$RELOCATED_PARENT/PACKAGER_RELOCATION_RUN.log" 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 0 ]]; then
   echo "FAIL: relocated release packager failed with exit status $status; captured output follows:" >&2
   cat "$RELOCATED_PARENT/PACKAGER_RELOCATION_RUN.log" >&2
   exit 1

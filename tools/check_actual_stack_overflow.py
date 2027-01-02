@@ -99,7 +99,7 @@ require("test_actual_stack_overflow_classifier.c" in host and
         "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in build and
         "LARATIVA_ACTUAL_STACK_OVERFLOW_TEST" in ps,
         "host classifier is included and both build systems gate runtime probe")
-require("BASE_COMMIT=b57b0040c6eb2408d485098f426c6e41d76459b3" in workflow and
+require("BASE_COMMIT=76d90866308fe4f16dc6fcf40147024a9db42a08" in workflow and
         "git merge-base --is-ancestor" in workflow and "git diff --quiet" in workflow and
         "git log --reverse" in workflow and "GITHUB_SHA" in workflow,
         "workflow pins baseline, verifies source identity and STATUS isolation, and records commits")

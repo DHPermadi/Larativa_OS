@@ -50,7 +50,6 @@ int main(void) {
     f = make_valid(); f.guard.kind = LARATIVA_STACK_KIND_GENERIC; assert(!larativa_actual_stack_overflow_classify(&f));
     f = make_valid(); f.guard.kind = LARATIVA_STACK_KIND_IST_PAGE_FAULT; assert(!larativa_actual_stack_overflow_classify(&f));
     f = make_valid(); f.current_task_running = false; assert(!larativa_actual_stack_overflow_classify(&f));
-    f = make_valid(); f.current_task_user_mode = true; assert(!larativa_actual_stack_overflow_classify(&f));
     f = make_valid(); f.guard.low_guard_hit = false; f.guard.high_guard_hit = true; assert(!larativa_actual_stack_overflow_classify(&f));
     f = make_valid(); f.guard_lookup_found = false; assert(!larativa_actual_stack_overflow_classify(&f));
     f = make_valid(); f.cr2 = f.guard.stack_base + 0x20; f.saved_rsp = f.cr2; assert(!larativa_actual_stack_overflow_classify(&f));

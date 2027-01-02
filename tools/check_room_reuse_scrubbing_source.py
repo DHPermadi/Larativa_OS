@@ -99,13 +99,19 @@ def main():
             "ROOM_REUSE_CHECK_ZERO 0x20000",
             "ROOM_REUSE_CHECK_ZERO 0x21000",
             "ROOM_REUSE_CHECK_ZERO 0x22000",
-            "ROOM_B_ALL_FRAMES_ZERO",
+            "RW .Lreuse_b_zero,.Lreuse_b_zero_end",
             "ROOM_REUSE_CHECK_SECRET_ABSENT 0x20000",
             "ROOM_REUSE_CHECK_SECRET_ABSENT 0x21000",
             "ROOM_REUSE_CHECK_SECRET_ABSENT 0x22000",
-            "ROOM_B_SECRET_ABSENT",
-            "ROOM_REUSE_SCRUBBING_PASS",
-        ], "Room B reads every frame as zero before checking secret and emitting PASS")
+            "RW .Lreuse_b_absent,.Lreuse_b_absent_end",
+            "RW .Lreuse_b_pass,.Lreuse_b_pass_end",
+        ], "Room B reads all data pages as zero before the secret scan and PASS syscall")
+        require(b_body, '"[USER] ROOM_B_ALL_FRAMES_ZERO frames=3 words_per_frame=512\\n"',
+                "Room B emits the all-zero verification marker")
+        require(b_body, '"[USER] ROOM_B_SECRET_ABSENT pattern=0xC0DEC0DE5A17F00D frames=3\\n"',
+                "Room B emits the secret-absence verification marker")
+        require(b_body, '"[USER] ROOM_REUSE_SCRUBBING_PASS\\n"',
+                "Room B emits PASS only after both read-only checks succeed")
         require(asm, "cmpq $0,(%rsi)", "Room B checks every qword is zero")
         require(asm, "cmpq %rdx,(%rsi)", "Room B scans every qword for A secret")
         if "larativa_phys_" in asm or "physical=" in asm or "0x000000000010" in asm:

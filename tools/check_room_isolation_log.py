@@ -76,14 +76,14 @@ def fixture():
 [ROOM] B_SPAWNED task=10
 [ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=0x000000007E14C0E8
 [ROOM] A_KERNEL_READ_SPAWNED task=11
-[ROOM] EXPECTED_FAULT_A2 symbol=room_b_private_canary access=write address=0x0000000040020000
+[ROOM] EXPECTED_FAULT_A2 symbol=room_b_private_canary access=write address=0x0000008000020000
 [ROOM] A_B_WRITE_SPAWNED task=12
 [USER] ROOM_B_ALIVE_BEFORE
 [USER] ROOM_A_KERNEL_SELF_CANARY_OK
 [SECURITY] decision=DENY task=11 violation=RING3_PAGE_FAULT address=0x000000007E14C0E8 detail=0x0000000E00000005 action=TERMINATE_TASK
 [PROC] RING3_EXIT task=11 name=room-a-kernel-read
 [USER] ROOM_A_B_WRITE_SELF_CANARY_OK
-[SECURITY] decision=DENY task=12 violation=RING3_PAGE_FAULT address=0x0000000040020000 detail=0x0000000E00000007 action=TERMINATE_TASK
+[SECURITY] decision=DENY task=12 violation=RING3_PAGE_FAULT address=0x0000008000020000 detail=0x0000000E00000006 action=TERMINATE_TASK
 [PROC] RING3_EXIT task=12 name=room-a-b-canary-write
 [ROOM] B_ALIVE_AFTER_FAULTS
 [ROOM] C_SPAWNED_AFTER_FAULTS task=13 root_separate_from_B=1 old_A_roots_reaped=1 victim_canary_mapping_absent=1 dead_A_mapping_absent=1
@@ -105,7 +105,7 @@ def self_test():
       "A1 address mismatch":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005"),
       "A1 expected marker missing":base.replace("[ROOM] EXPECTED_FAULT_A1 symbol=larativa_room_kernel_canary access=read address=0x000000007E14C0E8\n",""),
       "A1 error code wrong":base.replace("detail=0x0000000E00000005","detail=0x0000000E00000007"),
-      "A2 address mismatch":base.replace("address=0x0000000040020000 detail=0x0000000E00000007","address=0xffff8000 detail=0x0000000E00000007"),
+      "A2 address mismatch":base.replace("address=0x0000008000020000 detail=0x0000000E00000006","address=0xffff8000 detail=0x0000000E00000007"),
       "A2 error code wrong":base.replace("detail=0x0000000E00000006","detail=0x0000000E00000005"),
       "unbound invalid address":base.replace("address=0x000000007E14C0E8 detail=0x0000000E00000005","address=0xffff8000 detail=0x0000000E00000005")
     }

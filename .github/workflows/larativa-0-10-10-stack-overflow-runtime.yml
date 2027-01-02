@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - larativa-0.10.10-stack-overflow-detection
+      - main
     paths:
       - ".github/workflows/**"
       - "boot/**"

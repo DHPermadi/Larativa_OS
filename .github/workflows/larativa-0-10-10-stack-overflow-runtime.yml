@@ -1,4 +1,4 @@
-name: LARATIVA OS Prototype 0.10.12 Regression: Actual Guarded Task Stack Overflow Acceptance
+name: LARATIVA OS Prototype 0.10.12 Regression - Actual Guarded Task Stack Overflow Acceptance
 
 on:
   push:
